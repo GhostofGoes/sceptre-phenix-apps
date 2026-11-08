@@ -112,8 +112,8 @@ class TrafficGen(ComponentBase):
 
             logger.info(f"running {target_script_name} on {target_host}")
 
-            self.mm.cc_filter(f"name={target_host}")
-            self.mm.cc_background(f"python3 /{target_script_name}")
+            with utils.mm_cc_filter(self.mm, f"name={target_host}"):
+                self.mm.cc_background(f"python3 /{target_script_name}")
 
             for client, script in (
                 (target.backgroundClient, scripts.backgroundGen),
@@ -124,12 +124,12 @@ class TrafficGen(ComponentBase):
 
                 logger.info(f"running {_name(script)} on {client.hostname}")
 
-                self.mm.cc_filter(f"name={client.hostname}")
-                self.mm.cc_background(
-                    f"python3 /{_name(script)} --ip {target_ip} "
-                    f"--rate {client.rate} --duration {duration} "
-                    f"--probability {client.probability}"
-                )
+                with utils.mm_cc_filter(self.mm, f"name={client.hostname}"):
+                    self.mm.cc_background(
+                        f"python3 /{_name(script)} --ip {target_ip} "
+                        f"--rate {client.rate} --duration {duration} "
+                        f"--probability {client.probability}"
+                    )
 
             logger.info(
                 f"pausing for {duration + 5}s while traffic is generated for {target_host}"
@@ -146,8 +146,8 @@ class TrafficGen(ComponentBase):
             for hostname, script in self._scripts(target, self.config.scripts):
                 logger.info(f"killing {_name(script)} on {hostname}")
 
-                self.mm.cc_filter(f"name={hostname}")
-                self.mm.cc_exec(f"pkill -f {_name(script)}")
+                with utils.mm_cc_filter(self.mm, f"name={hostname}"):
+                    self.mm.cc_exec(f"pkill -f {_name(script)}")
 
         logger.info(f"Stopped user component: {self.name}")
 
@@ -158,8 +158,8 @@ class TrafficGen(ComponentBase):
             for hostname, script in self._scripts(target, self.config.scripts):
                 logger.info(f"deleting /{_name(script)} on {hostname}")
 
-                self.mm.cc_filter(f"name={hostname}")
-                self.mm.cc_exec(f"rm /{_name(script)}")
+                with utils.mm_cc_filter(self.mm, f"name={hostname}"):
+                    self.mm.cc_exec(f"rm /{_name(script)}")
 
         logger.info(f"Cleaned up user component: {self.name}")
 
