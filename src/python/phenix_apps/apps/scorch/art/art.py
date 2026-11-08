@@ -7,6 +7,7 @@ from typing import Annotated, Final, Self
 
 from box import Box
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -55,10 +56,14 @@ class ARTMetadata(BaseModel):
     testIndex: NonNegativeInt | None = None
     abortOnError: bool = False
     goartPath: FilePath | None = None
+    # directory on the VM goart writes its results file to
+    outputPath: FilePath | None = None
     env: dict[EnvKey, EnvValue] = Field(default_factory=dict)
     # pause after running the test so goart finishes writing the output file
     # before it is retrieved off the VM
-    settleSeconds: Seconds = 5.0
+    settleSeconds: Seconds = Field(
+        5.0, validation_alias=AliasChoices("settleSeconds", "execWaitSeconds")
+    )
     validator: str | None = None
     vms: Annotated[list[VM], Field(min_length=1)]
 
@@ -85,6 +90,8 @@ class AtomicRedTeam(ComponentBase):
         return f"{GOART_BASE}/goart"
 
     def _tmp_path(self, os_type, filename):
+        if self.config.outputPath:
+            return f"{self.config.outputPath.rstrip('/')}/{filename}"
         if os_type == "windows":
             return f"/phenix/art/{filename}"
         return f"/tmp/{filename}"
@@ -94,13 +101,17 @@ class AtomicRedTeam(ComponentBase):
             shell_cmd = f'cmd /c "if not exist {goart_path} exit 1"'
         else:
             shell_cmd = f"test -x {goart_path}"
+        missing = (
+            f"goart not found or not executable at {goart_path} on {hostname}. "
+            "Ensure it is injected via topology."
+        )
         try:
-            utils.mm_exec_wait(self.mm, hostname, shell_cmd)
+            resp = utils.mm_exec_wait(self.mm, hostname, shell_cmd)
         except Exception as ex:
-            raise RuntimeError(
-                f"goart not found or not executable at {goart_path} on {hostname}. "
-                f"Ensure it is injected via topology."
-            ) from ex
+            raise RuntimeError(missing) from ex
+        # mm_exec_wait reports a command that failed by its exit code only
+        if resp["exitcode"] != 0:
+            raise RuntimeError(missing)
 
     def start(self):
         logger.info(f"Starting user component: {self.name}")
@@ -146,7 +157,15 @@ class AtomicRedTeam(ComponentBase):
             cmd = f"{goart_path} {' '.join(args)}"
 
             logger.info(f"executing: {cmd}")
-            utils.mm_exec_wait(self.mm, hostname, cmd)
+            resp = utils.mm_exec_wait(self.mm, hostname, cmd)
+            if resp["exitcode"] != 0:
+                msg = (
+                    f"goart exited {resp['exitcode']} on {hostname}: "
+                    f"{resp['stderr'] or resp['stdout'] or 'no output'}"
+                )
+                if self.config.abortOnError:
+                    raise RuntimeError(msg)
+                logger.error(msg)
             time.sleep(self.config.settleSeconds)
             logger.info(f"retrieving results: {out_file}")
             results_file = self.base_dir / f"{hostname}.json"

@@ -96,10 +96,11 @@ components:
 | `testName` | string | - | Name of the technique test. Required if `testIndex` is not set. |
 | `testIndex` | integer >= 0 | - | Index of the technique test. Required if `testName` is not set. |
 | `goartPath` | path | `/phenix/art/goart` (Linux), `C:/phenix/art/goart.exe` (Windows) | Path to the goart executable on the VM. Forward slashes only. |
+| `outputPath` | path | `/tmp` (Linux), `/phenix/art` (Windows) | Directory on the VM goart writes its results file to. Forward slashes only. On Windows the miniccc process must be able to read it. |
 | `env` | map | `{}` | Environment variables merged into the environment Atomic tests run in, for every VM. |
-| `settleSeconds` | number >= 0 | `5` | Seconds to wait after a test runs, before retrieving its results file, so goart finishes writing it. |
+| `settleSeconds` | number >= 0 | `5` | Seconds to wait after a test runs, before retrieving its results file, so goart finishes writing it. The old name `execWaitSeconds` is still accepted as an alias. |
 | `validator` | string | - | Shell script that validates the results (see below). |
-| `abortOnError` | bool | `false` | Fail the component when the validator exits non-zero. |
+| `abortOnError` | bool | `false` | Fail the component when goart or the validator exits non-zero. |
 | `vms` | list | required | VMs to run the test on (at least one). |
 
 Only one of `testName` and `testIndex` needs to be provided. If both are present, `testIndex` takes precedence.
@@ -130,6 +131,7 @@ Results are saved as `<hostname>.json` in the component's output directory.
 | `no technique test configured (set testName or testIndex)` | Neither `testName` nor `testIndex` is set. | Set one of them. |
 | `vms: List should have at least 1 item` | `vms` is missing or empty. | List at least one VM. |
 | `goart not found or not executable at ...` | The binary is not on the VM at that path. | Inject it via the topology or set `goartPath`. |
+| `goart exited <code> on <vm>: <output>` | goart itself failed, for example on an unknown technique or test. | Its output says why; with `abortOnError: false` the error is logged and the run continues. |
 | `failed to get results file from <host>` | goart did not write its results, or the transfer failed. | Run goart by hand on the VM and check the technique's requirements. |
 | `technique` or `env`/`inputs` name rejected | It contains characters that would break the command line. | Use a plain ID or name. |
 | A value is rejected | It contains whitespace, a quote, a backslash or one of `` ` $ ; & | < > ``. | Pass a simpler value. |
