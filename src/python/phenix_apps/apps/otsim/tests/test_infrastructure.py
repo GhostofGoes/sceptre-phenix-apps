@@ -1,4 +1,7 @@
-"""Tests for how field device servers pick and expand their infrastructure."""
+"""Tests for how field device servers pick and expand their infrastructure.
+
+The app-level `infrastructure` drives both register maps and I/O tags.
+"""
 
 from pathlib import Path
 
@@ -10,6 +13,7 @@ from phenix_apps.apps.otsim.device import FieldDeviceServer
 from phenix_apps.apps.otsim.infrastructure import Infrastructure
 from phenix_apps.apps.otsim.protocols.dnp3 import DNP3
 from phenix_apps.apps.otsim.protocols.modbus import Modbus
+from phenix_apps.apps.otsim.tests.conftest import config_xml, topo_node
 from phenix_apps.testing.readme import readme_yaml
 
 README = Path(__file__).parents[1] / "README.md"
@@ -63,7 +67,8 @@ def vector_server(mappings=VECTOR_MAPPINGS):
 
 
 @pytest.mark.parametrize(
-    ("protocol", "md"), [("dnp3", {"class": 2}), ("modbus", {"scaling": 2})]
+    ("protocol", "md"),
+    [("dnp3", {"class": 2}), ("modbus", {"data-type": "int32", "scaling": 2})],
 )
 def test_vector_variable_gets_a_register_per_phase(protocol, md):
     regs = vector_server().registers[protocol]
@@ -85,7 +90,7 @@ def test_scalar_variable_keeps_its_protocol_settings():
         ("bus-1.voltage", {"class": 1, "sgvar": 5})
     ]
     assert [(reg.tag, reg.md) for reg in regs["modbus"]] == [
-        ("bus-1.voltage", {"scaling": 3})
+        ("bus-1.voltage", {"data-type": "int32", "scaling": 3})
     ]
 
 
@@ -111,8 +116,8 @@ def test_vector_registers_render_for_each_protocol():
 
     assert [(r.findtext("address"), r.findtext("tag")) for r in inputs] == [
         ("30001", "bus-1.voltage_magnitude_0"),
-        ("30002", "bus-1.voltage_magnitude_1"),
-        ("30003", "bus-1.voltage_magnitude_2"),
+        ("30003", "bus-1.voltage_magnitude_1"),
+        ("30005", "bus-1.voltage_magnitude_2"),
     ]
     assert {r.findtext("scaling") for r in inputs} == {"-2"}
 
@@ -189,3 +194,50 @@ def test_readme_vector_example_expands():
         "bus-1.voltage_magnitude_1",
         "bus-1.voltage_magnitude_2",
     ]
+
+
+NODES = [topo_node("power", "10.20.0.5"), topo_node("rtu-1", "10.20.0.11")]
+
+THREE_PHASE_BUS = {
+    f"bus-01.V{phase}-{part}" for phase in "abc" for part in ("mag", "ang")
+}
+
+
+def _tags(root):
+    registers = {t.text for t in root.iterfind("modbus[@mode='server']/register/tag")}
+    subscriptions = {t.text for t in root.iterfind("io/subscription/tag")}
+    return registers, subscriptions
+
+
+@pytest.mark.parametrize("where", ["app", "host"])
+def test_infrastructure_reaches_registers(run_otsim, where):
+    rtu_md = {"type": "fd-server", "modbus": [{"name": "bus-01", "type": "bus"}]}
+    app_md = {"helics": {"broker": {"address": "10.20.0.5"}}}
+    if where == "app":
+        app_md["infrastructure"] = "power-3-phase-distribution"
+    else:
+        rtu_md["infrastructure"] = "power-3-phase-distribution"
+
+    app = run_otsim(NODES, [{"hostname": "rtu-1", "metadata": rtu_md}], app_md)
+
+    registers, subscriptions = _tags(config_xml(app, "rtu-1"))
+    assert registers == THREE_PHASE_BUS
+    assert subscriptions == THREE_PHASE_BUS
+
+
+def test_host_infrastructure_overrides_app(run_otsim):
+    rtu_md = {
+        "type": "fd-server",
+        "infrastructure": "power-distribution",
+        "modbus": [{"name": "bus-01", "type": "bus"}],
+    }
+    app_md = {
+        "infrastructure": "power-3-phase-distribution",
+        "helics": {"broker": {"address": "10.20.0.5"}},
+    }
+
+    app = run_otsim(NODES, [{"hostname": "rtu-1", "metadata": rtu_md}], app_md)
+
+    registers, subscriptions = _tags(config_xml(app, "rtu-1"))
+    assert registers == {"bus-01.voltage"}
+    assert subscriptions == {"bus-01.voltage"}

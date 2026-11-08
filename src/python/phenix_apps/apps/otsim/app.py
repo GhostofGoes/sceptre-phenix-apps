@@ -11,6 +11,7 @@ from phenix_apps.apps.otsim.infrastructure import Infrastructure
 from phenix_apps.apps.otsim.logic import Logic
 from phenix_apps.apps.otsim.nodered import NodeRed
 from phenix_apps.common import utils
+from phenix_apps.common.error import AppError
 from phenix_apps.common.logger import logger
 
 # I/O module settings passed through from `helics` metadata when set, with the
@@ -43,6 +44,17 @@ class OTSim(AppBase):
                         iface = None
 
                     if any(key in broker for key in ["base-fed-count", "dynamic"]):
+                        # Both apps would inject 90-helics-broker.sh into the
+                        # same host, which minimega rejects at start.
+                        if self.extract_app("helics"):
+                            raise AppError(
+                                f"ot-sim: helics.broker for '{hostname}' sets "
+                                "base-fed-count or dynamic, but the helics app "
+                                "also writes /etc/phenix/startup/"
+                                f"90-helics-broker.sh for '{hostname}'; remove "
+                                "them and let the helics app start the brokers"
+                            )
+
                         if hostname not in self.brokers:
                             self.brokers[hostname] = {
                                 "feds": broker.get("base-fed-count", 0),
@@ -136,6 +148,26 @@ class OTSim(AppBase):
 
         return settings
 
+    def __broker_address(self, hostname, md):
+        """The HELICS broker address for the I/O module of fd-server `hostname`."""
+        if "helics" in md and "broker" in md["helics"]:
+            addr = self.__process_helics_broker_metadata(md)
+            missing = "its helics.broker sets neither hostname nor address"
+        else:
+            addr = self.__process_helics_broker_metadata(self.metadata)
+            missing = (
+                "neither its metadata nor the app metadata sets "
+                "helics.broker.hostname or helics.broker.address"
+            )
+
+        if not addr:
+            raise AppError(
+                f"ot-sim: fd-server '{hostname}' has modbus or dnp3 devices, so its "
+                f"I/O module needs a HELICS broker, but {missing}"
+            )
+
+        return addr
+
     def __init_defaults(self):
         self.default_infrastructure: str = self.metadata.get(
             "infrastructure", "power-distribution"
@@ -206,7 +238,7 @@ class OTSim(AppBase):
             )
 
             config = Config(self.metadata)
-            injects = config.init_xml_root(server.metadata)
+            injects = config.init_xml_root(server.metadata, server.hostname)
 
             for inject in injects:  # will at least be an empty list
                 self.add_inject(hostname=server.hostname, inject=inject)
@@ -272,15 +304,10 @@ class OTSim(AppBase):
                 for key, value in (app_io_settings | host_io_settings).items():
                     ET.SubElement(io, key).text = value
 
+                addr = self.__broker_address(server.hostname, md)
+                broker.text = addr
+
                 if "helics" in md:
-                    if "broker" in md["helics"]:
-                        addr = self.__process_helics_broker_metadata(md)
-                    else:
-                        addr = self.__process_helics_broker_metadata(self.metadata)
-
-                    assert addr
-                    broker.text = addr
-
                     if "federate" in md["helics"]:
                         if isinstance(md["helics"]["federate"], str):
                             federate.text = md["helics"]["federate"]
@@ -297,10 +324,6 @@ class OTSim(AppBase):
                         log_level.text = "SUMMARY"
 
                 else:
-                    addr = self.__process_helics_broker_metadata(self.metadata)
-                    assert addr
-
-                    broker.text = addr
                     federate.text = server.hostname
                     log_level.text = "SUMMARY"
 
@@ -381,7 +404,7 @@ class OTSim(AppBase):
 
         for fep in feps:
             config = Config(self.metadata)
-            injects = config.init_xml_root(fep.metadata)
+            injects = config.init_xml_root(fep.metadata, fep.hostname)
 
             for inject in injects:  # will at least be an empty list
                 self.add_inject(hostname=fep.hostname, inject=inject)
@@ -421,7 +444,7 @@ class OTSim(AppBase):
 
         for client in clients:
             config = Config(self.metadata)
-            injects = config.init_xml_root(client.metadata)
+            injects = config.init_xml_root(client.metadata, client.hostname)
 
             for inject in injects:  # will at least be an empty list
                 self.add_inject(hostname=client.hostname, inject=inject)
