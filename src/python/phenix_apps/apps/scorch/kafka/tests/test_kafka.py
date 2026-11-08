@@ -1,12 +1,14 @@
 import csv
 import json
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from phenix_apps.apps.scorch.app import parse_metadata, validate_metadata
+from phenix_apps.apps.scorch.kafka import kafka_component
 from phenix_apps.apps.scorch.kafka import kafka_listener as listener
 from phenix_apps.apps.scorch.kafka.kafka_component import Kafka, KafkaMetadata
 from phenix_apps.testing.readme import readme_components
@@ -252,6 +254,8 @@ def popen(monkeypatch):
         return SimpleNamespace(pid=4242, poll=lambda: None)
 
     monkeypatch.setattr(subprocess, "Popen", fake)
+    # configure waits before it checks that the listener is still running
+    monkeypatch.setattr(kafka_component.time, "sleep", lambda _s: None)
     return calls
 
 
@@ -290,6 +294,25 @@ def test_the_listener_logs_to_a_file_beside_its_output(tmp_path, popen):
     assert kw["stderr"].name == str(tmp_path / "out" / "kafka_listener.log")
     assert kw["stdout"] is kw["stderr"]
     assert kw["stderr"].closed  # the parent's copy; the listener has its own
+
+
+def test_the_listener_runs_under_this_interpreter(tmp_path, popen):
+    component(tmp_path).configure()
+    ((command, _),) = popen
+    assert command[:2] == [sys.executable, str(kafka_component.LISTENER)]
+
+
+def test_a_listener_that_dies_at_once_fails_configure(tmp_path, monkeypatch):
+    monkeypatch.setattr(kafka_component.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda *_a, **_kw: SimpleNamespace(pid=42, poll=lambda: 1)
+    )
+    comp = component(tmp_path)
+
+    with pytest.raises(RuntimeError, match="exited with status 1 right after"):
+        comp.configure()
+
+    assert not comp.pid_file.exists()
 
 
 def test_configure_passes_the_topics_to_the_listener(tmp_path, popen):
