@@ -280,7 +280,7 @@ def test_configure_counts_the_mirrors_before_it_adds_one(tmp_path, rows, added):
     component.erspan_metadata = []
     ran = []
 
-    def run(cmd):
+    def run(cmd, check=False):
         ran.append(cmd)
         return {"stdout": ["[" + ", ".join(["uuid"] * rows) + "]"]}
 
@@ -300,3 +300,52 @@ def test_unreadable_mirror_list_names_the_bridge():
 
     with pytest.raises(RuntimeError, match="bridge phenix: cannot read"):
         component._check_mirror_budget()
+
+
+class FailingShell:
+    """minimega's shell for a bridge that has the port already: it lists its
+    mirrors, and every other command that names it fails."""
+
+    def __init__(self):
+        self.commands = []
+
+    def shell(self, command):
+        self.commands.append(command)
+        if "get Bridge" in command:
+            return [{"Host": "head", "Response": "[]", "Error": ""}]
+        if "br-port" in command:
+            raise RuntimeError("ovs-vsctl: a port named erspan1 already exists")
+        return [{"Host": "head", "Response": "", "Error": ""}]
+
+
+def port_exists(tmp_path) -> ERSPAN:
+    component = erspan({"LAN": 100}, [])
+    component.name = "ersbad"
+    component.base_dir = tmp_path
+    component.erspan_metadata = []
+    component.config = ERSPANMetadata.model_validate(
+        {**BASE, "local_bridge": "br-port"}
+    )
+    component.mm = FailingShell()
+    return component
+
+
+def test_a_failed_local_command_fails_configure(tmp_path):
+    component = port_exists(tmp_path)
+
+    with pytest.raises(
+        RuntimeError, match=r"^local command 'ovs-vsctl add-port br-port "
+    ):
+        component.configure()
+
+    # the mirror is never added once the port failed
+    assert not any("create Mirror" in c for c in component.mm.commands)
+
+
+def test_a_failed_local_command_is_only_logged_in_cleanup(tmp_path):
+    component = port_exists(tmp_path)
+
+    component.cleanup()
+
+    assert len(component.mm.commands) == 2
+    assert (tmp_path / "erspan_metadata_cleanup.json").is_file()
