@@ -123,11 +123,16 @@ def stage(monkeypatch, tmp_path):
     comp.name, comp.base_dir = "snort", tmp_path
     comp.mm = FakeMM(calls)
     comp.link_ok, comp.running = True, True
+    # what `ls` finds in /var/log/snort, and how the wait for Snort's exit ends
+    comp.listing = "alert\nsnort.log.1700000002\nsnort.log.1700000001\nsnort.stats\n"
+    comp.exitcode = 0
 
     def run(vm, cmd, **_):
         calls.append(("run", vm, cmd))
         if cmd.startswith("ip link show") and not comp.link_ok:
             raise RuntimeError(f"failed to run '{cmd}'\nstderr: no such device")
+        if cmd.startswith("ls "):
+            return {"stdout": comp.listing}
         return {
             "stdout": "ERROR: cannot parse snort.conf\n"
             if cmd.startswith("cat")
@@ -143,8 +148,13 @@ def stage(monkeypatch, tmp_path):
     def recv(mm, vm, src, dst):
         calls.append(("recv", vm, src, str(dst)))
 
+    def exec_wait(mm, vm, cmd, **_):
+        calls.append(("wait", vm, cmd))
+        return {"exitcode": comp.exitcode, "stdout": "", "stderr": ""}
+
     monkeypatch.setattr(snort_mod.utils, "mm_send", send)
     monkeypatch.setattr(snort_mod.utils, "mm_recv", recv)
+    monkeypatch.setattr(snort_mod.utils, "mm_exec_wait", exec_wait)
     monkeypatch.setattr(snort_mod.time, "sleep", lambda s: calls.append(("sleep", s)))
     return comp, calls
 
@@ -240,8 +250,58 @@ def test_stop_waits_signals_snort_and_pulls_the_logs(stage, tmp_path):
         ("exec", "pkill -INT snort"),
         ("clear",),
     ]
+    assert calls[4:6] == [
+        (
+            "wait",
+            "detector",
+            "timeout 120 sh -c 'while pgrep -x snort >/dev/null; do sleep 1; done'",
+        ),
+        ("run", "detector", "ls -1 /var/log/snort"),
+    ]
     assert [c[2] for c in calls if c[0] == "recv"] == [
-        f"/var/log/snort/{n}" for n in ("alert", "snort.log", "snort.stats")
+        f"/var/log/snort/{n}"
+        for n in (
+            "alert",
+            "snort.log.1700000001",
+            "snort.log.1700000002",
+            "snort.stats",
+        )
+    ]
+
+
+def test_stop_fails_without_a_packet_log(stage):
+    comp, calls = stage
+    comp.config = parse_metadata(SnortMetadata, {}, "s")
+    comp.listing = "alert\nsnort.err\n"
+
+    with pytest.raises(RuntimeError, match=r"needs 'output log_tcpdump: snort\.log'"):
+        comp.stop()
+
+    assert not [c for c in calls if c[0] == "recv"]
+
+
+def test_stop_copies_the_logs_when_snort_does_not_exit(stage):
+    comp, calls = stage
+    comp.config = parse_metadata(SnortMetadata, {}, "s")
+    comp.exitcode = 124
+
+    comp.stop()
+
+    assert len([c for c in calls if c[0] == "recv"]) == 4
+
+
+def test_cleanup_deletes_every_packet_log(stage):
+    comp, calls = stage
+    comp.config = parse_metadata(SnortMetadata, {}, "s")
+
+    comp.cleanup()
+
+    assert calls == [
+        ("filter", "name=detector"),
+        ("exec", "bash -c 'rm -f /var/log/snort/snort.log.*'"),
+        ("exec", "bash -c 'rm -f /var/log/snort/snort.err'"),
+        ("exec", "bash -c 'rm -f /var/log/snort/snort.stats'"),
+        ("clear",),
     ]
 
 
