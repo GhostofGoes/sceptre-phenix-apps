@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -353,3 +353,42 @@ def test_vm_exec_logs_the_command_on_one_line(monkeypatch, tmp_path):
         "command 'rm -f /tmp/a\\nrm -f /tmp/b\\n' executed in VM aa using cc"
         in messages
     )
+
+
+def test_stage_exec_clears_the_filter_it_sets(tmp_path):
+    comp = component(
+        {"start": [{"type": "exec", "filter": "hostname=h1", "args": "true"}]},
+        tmp_path,
+    )
+
+    comp.start()
+
+    assert comp.mm.method_calls == [
+        call.cc_filter("hostname=h1"),
+        call.cc_exec_once("true"),
+        call.clear_cc_filter(),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("step", "method"), [("exec", "cc_exec_once"), ("background", "cc_background_once")]
+)
+def test_vm_steps_clear_the_filter_even_when_queuing_fails(
+    monkeypatch, tmp_path, step, method
+):
+    comp = component(vm_md({"type": step, "args": "x"}), tmp_path)
+    monkeypatch.setattr(
+        cc_mod.utils,
+        "mm_cc_filter_vm",
+        lambda mm, vm: mm.cc_filter(f"uuid=of-{vm}"),
+    )
+    getattr(comp.mm, method).side_effect = RuntimeError("minimega refused")
+
+    with pytest.raises(RuntimeError, match="refused"):
+        comp.start()
+
+    assert comp.mm.method_calls == [
+        call.cc_filter("uuid=of-aa"),
+        getattr(call, method)("bash /s.sh"),
+        call.clear_cc_filter(),
+    ]
