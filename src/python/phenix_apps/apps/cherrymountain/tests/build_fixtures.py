@@ -25,7 +25,7 @@ import yaml
 from phenix_apps.apps.cherrymountain.tests import topology
 
 HERE: Path = Path(__file__).resolve().parent
-#: cherrymountain-brewery/; a path that does not exist without a checkout.
+#: The topology directory; a path that does not exist without a checkout.
 ROOT: Path = topology.find() or HERE / "no-topology-checkout"
 FIXTURES: Path = HERE / "fixtures"
 #: variant -> (workflow file, topology file).

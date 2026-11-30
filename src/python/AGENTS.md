@@ -166,7 +166,9 @@ input file.
   test. Use `build_mock_app()` directly for non-marker flows.
 - The tests of the `cherrymountain` app run on a checkout of the CherryMountain
   Brewery topology (with its Git LFS files), which is not in this repository.
-  They find it in `CHERRYMOUNTAIN_TOPOLOGY_DIR` or next to this repository.
+  They find it in `CHERRYMOUNTAIN_TOPOLOGY_DIR` (the `topology/` directory of a
+  checkout of the brew repository) or in a `brew` checkout next to this
+  repository.
   Without a checkout, they are skipped. CI checks the topology out at a pinned
   commit. See the Tests section of the app's `README.md`.
 - `test_template_lint.py` of that app needs no checkout. It runs `shellcheck`,

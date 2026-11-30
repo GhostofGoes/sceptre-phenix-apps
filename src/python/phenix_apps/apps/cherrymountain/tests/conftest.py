@@ -23,10 +23,14 @@ from phenix_apps.apps.cherrymountain.tests import topology
 
 HERE: Path = Path(__file__).resolve().parent
 _FOUND: Path | None = topology.find()
-#: The cherrymountain-brewery directory: the app reads plant.yaml, the
+#: The topology directory (topology/ of the brew repository,
+#: cherrymountain-brewery on a phenix host): the app reads plant.yaml, the
 #: plantgen output, and phenix-injects/ from it, as sourceDir in a range.
 #: Without a checkout it is a path that does not exist, and no test runs.
 ROOT: Path = _FOUND or HERE / "no-topology-checkout"
+#: The checkout of the brew repository that holds the topology directory. The
+#: app reads nothing from it. The tests of the brand compare with its brand/.
+REPO: Path = ROOT.parent
 #: The test modules that read no checkout: they run without one.
 NO_CHECKOUT: Final[frozenset[str]] = frozenset({"test_template_lint.py"})
 if _FOUND is None:

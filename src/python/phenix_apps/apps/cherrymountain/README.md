@@ -8,10 +8,12 @@ the scenario agrees with `plant/plant.yaml`. It renders every per-host file
 that the VMs need at boot. It monitors provisioning, and it exports the data of
 the run at the end.
 
-The topology is the [brew](https://github.com/GhostofGoes/brew) repository. A
-range has a clone of it at `/phenix/topologies/cherrymountain-brewery`, and
-"the topology directory" below is that clone. "DESIGN.md" below is the
-`docs/DESIGN.md` file of that repository. The app does nothing without that
+The topology is the `topology/` directory of the
+[brew](https://github.com/GhostofGoes/brew) repository. A range has a clone of
+the repository at `/phenix/brew` and a link to its `topology/` at
+`/phenix/topologies/cherrymountain-brewery`, and "the topology directory" below
+is that directory. "DESIGN.md" below is the `docs/DESIGN.md` file of that
+repository. The app does nothing without that
 directory ([Inputs it reads](#inputs-it-reads)).
 
 ```
@@ -59,8 +61,10 @@ the experiment:
 
 ## Inputs it reads
 
-All inputs come from `sourceDir`, which is the cherrymountain-brewery directory
-inside the phenix container. `phenix workflow apply` reads the directory from
+All inputs come from `sourceDir`, which is the topology directory
+(`cherrymountain-brewery`) inside the phenix container. The paths of this
+section are relative to it, and the app needs nothing from the rest of the brew
+repository. `phenix workflow apply` reads the directory from
 there:
 
 | Input | Used for |
@@ -83,7 +87,7 @@ App block:
 |---|---|---|---|
 | `variant` | name | required | The variant from plant.yaml (`ci`, `lite`, `full`). For a site of the fleet, it is the code of the site |
 | `site` | two letters | none | The code of one site of the fleet, from `plant/sites.yaml` ([A site of the fleet](#a-site-of-the-fleet)). Without this key, the experiment is the single site |
-| `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory |
+| `sourceDir` | absolute path | `/phenix/topologies/cherrymountain-brewery` | The topology directory (`topology/` of the brew repository) |
 | `simCtl.hostname` | hostname | `sim-ctl` | The host of the HELICS root broker and the event API |
 | `simCtl.eventPort` | port | `8080` | The port of the event API inside sim-ctl |
 | `simCtl.timeout` | seconds | `10` | The timeout of a request to the event API |
@@ -646,10 +650,11 @@ them:
 
 ## Tests
 
-The tests run the app on a checkout of the topology directory, with its Git LFS
-files (`git lfs pull`). They find the checkout in `CHERRYMOUNTAIN_TOPOLOGY_DIR`,
-or in a `brew` checkout next to this repository
-(`tests/topology.py`). Without a checkout, pytest skips the tests, and one
+The tests run the app on the topology directory of a checkout of the brew
+repository, with its Git LFS files (`git lfs pull`). They find the directory in
+`CHERRYMOUNTAIN_TOPOLOGY_DIR`, or as `topology/` of a `brew` checkout next to
+this repository (`tests/topology.py`). The tests of the brand also read
+`brand/` of the same checkout. Without a checkout, pytest skips the tests, and one
 skipped test gives the reason. The checks of the topology itself run the tests
 the same way from an installed package
 (`pytest --pyargs phenix_apps.apps.cherrymountain`). Run these commands from
