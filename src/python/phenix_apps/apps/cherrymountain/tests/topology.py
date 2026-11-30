@@ -10,8 +10,8 @@ repository. The tests run the app on a checkout of it:
   phenix host), or
 * ``topology/`` of a ``brew`` checkout next to this repository is used.
 
-The tests of the brand also read ``brand/`` of the same checkout, which is next
-to ``topology/`` (``conftest.REPO``).
+The tests of the brand also read ``brand/`` and ``images/`` of the same
+checkout, which are next to ``topology/`` (``conftest.REPO``).
 
 Without either, the tests that need the directory are skipped.
 """

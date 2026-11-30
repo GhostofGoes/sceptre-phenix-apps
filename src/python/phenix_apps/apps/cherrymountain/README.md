@@ -558,8 +558,9 @@ By hand, in a real browser, with no VM: the steps below are the steps of the
 real run. You need a FUXA 1.3.6 checkout with `node_modules`, node, Xvfb,
 `xdotool`, and the Chromium of the image. To get that Chromium on a noble
 machine, use one of two methods. The first method is `apt-get install chromium`
-from the xtradeb source of `phenix-images/cm-desktop.yml`. The second method is
-to `dpkg-deb -x` the `chromium` and `chromium-common` packages of that source
+from the xtradeb source of `images/cm-desktop.yml` of the brew repository. The
+second method is to `dpkg-deb -x` the `chromium` and `chromium-common` packages
+of that source
 into a directory. Then run `usr/lib/chromium/chromium` with the five libraries
 that a plain noble container lacked (`libopenh264-7`, `libdouble-conversion3`,
 `libharfbuzz-subset0`, `libxnvctrl0`, `libminizip1t64`).
@@ -654,7 +655,7 @@ The tests run the app on the topology directory of a checkout of the brew
 repository, with its Git LFS files (`git lfs pull`). They find the directory in
 `CHERRYMOUNTAIN_TOPOLOGY_DIR`, or as `topology/` of a `brew` checkout next to
 this repository (`tests/topology.py`). The tests of the brand also read
-`brand/` of the same checkout. Without a checkout, pytest skips the tests, and one
+`brand/` and `images/` of the same checkout. Without a checkout, pytest skips the tests, and one
 skipped test gives the reason. The checks of the topology itself run the tests
 the same way from an installed package
 (`pytest --pyargs phenix_apps.apps.cherrymountain`). Run these commands from
@@ -719,7 +720,7 @@ pytest skips its tests, or fails them when `CI` is set.
 ## Limitations
 
 - The app did not run on a VM. Every image for which the app renders files
-  exists (`phenix-images/`), but no image booted. The historian and Wazuh only
+  exists (`images/` of the brew repository), but no image booted. The historian and Wazuh only
   render and pass their tests. The Guacamole stack ran once in containers
   outside a VM, with files rendered like the files of the app. The script of
   the HMI kiosk ran against a real FUXA and the Chromium of the image on a

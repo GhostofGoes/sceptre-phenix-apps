@@ -29,7 +29,8 @@ _FOUND: Path | None = topology.find()
 #: Without a checkout it is a path that does not exist, and no test runs.
 ROOT: Path = _FOUND or HERE / "no-topology-checkout"
 #: The checkout of the brew repository that holds the topology directory. The
-#: app reads nothing from it. The tests of the brand compare with its brand/.
+#: app reads nothing from it. The tests of the brand compare with its brand/
+#: and read an image config in its images/.
 REPO: Path = ROOT.parent
 #: The test modules that read no checkout: they run without one.
 NO_CHECKOUT: Final[frozenset[str]] = frozenset({"test_template_lint.py"})

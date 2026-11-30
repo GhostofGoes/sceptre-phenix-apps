@@ -53,7 +53,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: GhostofGoes/brew
-          ref: fb12f1adc8ffcf2056cde332118f59f587d31c42 # feat-multisite
+          ref: 6c7b0c7a29caf8abe8707a93a3feced0dae937e6 # feat-multisite
           path: brew
           lfs: true
           persist-credentials: false

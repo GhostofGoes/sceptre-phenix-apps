@@ -172,6 +172,6 @@ def test_sim_ctl_without_ground_truth_gets_no_grafana_files(ctx: Context) -> Non
 
 def test_the_cm_sim_image_no_longer_carries_the_dashboard() -> None:
     """The app renders it, so there is one definition of its lines and colors."""
-    image = (ROOT / "phenix-images/cm-sim.yml").read_text()
+    image = (REPO / "images/cm-sim.yml").read_text()
     assert "cm-ground-truth.json <<" not in image
     assert "Documents per federate" not in image
