@@ -54,18 +54,17 @@ def test_the_app_leaves_no_bytecode_in_the_topology_directory(
 ) -> None:
     """The app runs as root in the phenix container and imports plantgen and
     the FUXA builder from the topology directory, the user's checkout on the
-    host: a ``__pycache__`` there would be root-owned files in it."""
+    host: a ``__pycache__`` there would be root-owned files in it.
+
+    The source is a copy of the topology directory alone, as on a phenix host,
+    so this also checks that the app needs nothing from the rest of the brew
+    repository."""
     import shutil
 
     from phenix_apps.apps.cherrymountain.tests.conftest import ROOT
 
     source: Path = tmp_path / "cherrymountain-brewery"
-    for part in ("plant", "tools/plantgen", "fuxa", "phenix-injects", "brand"):
-        shutil.copytree(
-            ROOT / part,
-            source / part,
-            ignore=shutil.ignore_patterns("__pycache__", "tests"),
-        )
+    shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns("__pycache__", "tests"))
     app_block(experiment)["metadata"]["sourceDir"] = str(source)
     for stage in ("configure", "pre-start"):
         proc = run_cli(stage, experiment)

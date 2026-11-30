@@ -44,7 +44,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
           cache-dependency-path: src/python/pyproject.toml
-      # The cherrymountain app's tests run on the topology it provisions
+      # The cherrymountain app's tests run on the topology it provisions, the
+      # topology/ directory of the brew repository
       # (phenix_apps/apps/cherrymountain/tests/topology.py); without this
       # checkout they are skipped. After a topology change, move the commit and
       # record the test fixtures again (the app's README, Tests).
@@ -52,8 +53,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: GhostofGoes/brew
-          ref: 3f6ab0bca492e81310a1e816c2d31b4fb702177e # feat-multisite
-          path: topologies/cherrymountain-brewery
+          ref: fb12f1adc8ffcf2056cde332118f59f587d31c42 # feat-multisite
+          path: brew
           lfs: true
           persist-credentials: false
       # The cherrymountain app's test_template_lint.py runs shellcheck,
@@ -66,7 +67,7 @@ jobs:
       - name: Run Tests
         working-directory: src/python
         env:
-          CHERRYMOUNTAIN_TOPOLOGY_DIR: ${{ github.workspace }}/topologies/cherrymountain-brewery
+          CHERRYMOUNTAIN_TOPOLOGY_DIR: ${{ github.workspace }}/brew/topology
         run: |
           make install-dev
           make test
