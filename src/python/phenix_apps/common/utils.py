@@ -1528,6 +1528,79 @@ def mm_cc_with_filter(
         yield mm
 
 
+def mm_has_cc_command_prefix(mm: minimega.minimega) -> bool:
+    """Whether ``mm`` can name the cc prefix in an exec command (``prefix=``).
+
+    False when the minimega Python package or the minimega it is connected to
+    is older than the option, or when minimega does not answer.
+    """
+    probe = getattr(mm, "has_cc_command_prefix", None)
+    if not callable(probe):
+        return False
+
+    try:
+        return probe() is True
+    except (minimega.Error, OSError) as e:
+        logger.debug(f"cannot tell whether minimega has the cc prefix= option: {e}")
+        return False
+
+
+# A prefix that needs no quoting in a command and that minimega can address:
+# it reads a number as a command ID and "all" as every command.
+_CC_PREFIX = re.compile(r"(?![+-]?\d+$)(?!all$)[\w.:+-]+")
+
+
+def mm_cc_exec_with_prefix(
+    mm: minimega.minimega,
+    cc_filter: str,
+    prefix: str,
+    command: str,
+    *,
+    once: bool = False,
+) -> list[dict]:
+    """Send ``command`` with ``cc exec`` (``cc exec-once`` with ``once``) to
+    the VMs that match ``cc_filter``, and give the cc command ``prefix``.
+    Return the responses of minimega, which hold the ID of the cc command.
+
+        utils.mm_cc_exec_with_prefix(mm, "iperf=1 os=linux", prefix, "uptime")
+        utils.mm_wait_for_prefix(mm, prefix, num_responses=count)
+        responses = utils.mm_get_cc_responses(mm, prefix)
+
+    Where minimega has the ``prefix=`` option, the command names its prefix
+    and no cc prefix is set or cleared. Otherwise the prefix is set with
+    ``cc prefix`` for the command and cleared after it. That prefix is one
+    setting that every program in the namespace shares, so another program
+    can then get this prefix on its commands, or change the prefix before
+    this command is sent. The filter is sent as :func:`mm_cc_with_filter`
+    sends it.
+
+    ``prefix`` is letters, digits and ``_ . : + -``, and not a number or
+    ``all``. Use a prefix that no other command has, a new one for each call:
+    ``cc responses`` and :func:`mm_wait_for_prefix` take every command with
+    the prefix, also those of an earlier call or of another program.
+    """
+    if not _CC_PREFIX.fullmatch(prefix):
+        raise ValueError(
+            f"invalid cc prefix {prefix!r}: use letters, digits and _ . : + -, "
+            "and not a number or 'all'"
+        )
+
+    if not command.strip():
+        raise ValueError("a command is required")
+
+    with mm_cc_with_filter(mm, cc_filter) as cc:
+        send = cc.cc_exec_once if once else cc.cc_exec
+
+        if mm_has_cc_command_prefix(mm):
+            return send(f"prefix={prefix} {command}")
+
+        mm.cc_prefix(prefix)
+        try:
+            return send(command)
+        finally:
+            mm.clear_cc_prefix()
+
+
 def mm_kill_process(
     mm: minimega.minimega,
     cc_filter: str,
