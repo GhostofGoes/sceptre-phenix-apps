@@ -1,5 +1,6 @@
 import math
 import re
+import uuid
 from collections import Counter
 from pathlib import Path, PurePath
 from time import sleep
@@ -581,10 +582,12 @@ class Iperf(ComponentBase):
         num_responses: int,
         timeout: float = 10.0,
     ) -> list:
-        self.mm.clear_cc_prefix()
-        self.mm.cc_filter(cc_filter)
-        self.mm.cc_prefix(prefix)
-        self.mm.cc_exec_once(cmd)
+        # A new prefix for each call. The prefix names the command for the
+        # wait and for the responses, and a command of an earlier call, of
+        # an earlier loop of the run or of another run with the same prefix
+        # would be counted and read too.
+        prefix = f"{prefix}_{uuid.uuid4().hex[:8]}"
+        utils.mm_cc_exec_with_prefix(self.mm, cc_filter, prefix, cmd, once=True)
 
         # wait for responses count to reach count of VMs of the type
         utils.mm_wait_for_prefix(
@@ -597,7 +600,6 @@ class Iperf(ComponentBase):
                 raise RuntimeError(
                     f"failed to execute command '{cmd}' with filter '{cc_filter}'\nresponse: {response}"
                 )
-        self.mm.clear_cc_prefix()
 
         return responses
 
