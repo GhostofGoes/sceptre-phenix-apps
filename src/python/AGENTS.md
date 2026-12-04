@@ -93,6 +93,13 @@ left set is also not private: on every minimega, a program that has set no
 filter of its own (each `phenix mm` or `minimega -e` command, a later SCORCH
 process) uses the filter that was set last.
 
+To find the responses of a cc command by a prefix, send the command with
+`utils.mm_cc_exec_with_prefix(mm, cc_filter, prefix, command)`, not with
+`mm.cc_prefix(...)`: `cc prefix` is one setting that every program in the
+namespace shares. Use a new prefix for each command (add
+`uuid.uuid4().hex[:8]` to a name), because `mm_wait_for_prefix` and
+`mm_get_cc_responses` take every command that has the prefix.
+
 Type metadata strictly: `bool` for flags, `AnyHttpUrl` for URLs, IP types for
 addresses, constrained strings for names and paths. A wrong type or malformed
 value fails, even in a field that is not used yet; do not coerce or fall back
