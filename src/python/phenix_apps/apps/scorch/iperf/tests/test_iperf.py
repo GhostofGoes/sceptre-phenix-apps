@@ -622,6 +622,62 @@ def test_iperf_running_checks_every_vm(linux, running):
     assert result is running
 
 
+def test_run_multi_names_a_new_prefix_in_each_command(monkeypatch):
+    calls: list[tuple] = []
+
+    def exec_with_prefix(mm, cc_filter, prefix, command, *, once=False):
+        calls.append(("exec", cc_filter, prefix, command, once))
+
+    def wait_for_prefix(mm, prefix, num_responses, timeout):
+        calls.append(("wait", prefix, num_responses, timeout))
+
+    def get_cc_responses(mm, prefix):
+        calls.append(("responses", prefix))
+        return [{"stdout": "up 3 days", "exitcode": 0}]
+
+    monkeypatch.setattr(iperf_module.utils, "mm_cc_exec_with_prefix", exec_with_prefix)
+    monkeypatch.setattr(iperf_module.utils, "mm_wait_for_prefix", wait_for_prefix)
+    monkeypatch.setattr(iperf_module.utils, "mm_get_cc_responses", get_cc_responses)
+
+    iperf = component(metadata(), LINUX_NODES)
+    # FakeMinimega has no cc prefix: the component must not set or clear one
+    iperf._mm = FakeMinimega()
+
+    for _ in range(2):
+        responses = iperf._run_multi("uptime", "iperf=1 os=linux", "up", 3, timeout=5.0)
+        assert responses == [{"stdout": "up 3 days", "exitcode": 0}]
+
+    first, second = calls[0][2], calls[3][2]
+    # a later call must not count or read the commands of an earlier one
+    assert first != second
+    assert re.fullmatch(r"up_[0-9a-f]{8}", first), first
+    assert calls[:3] == [
+        ("exec", "iperf=1 os=linux", first, "uptime", True),
+        ("wait", first, 3, 5.0),
+        ("responses", first),
+    ]
+    assert iperf._mm.filter == ""
+    assert iperf._mm.exec_once == []
+
+
+def test_run_multi_reports_a_failed_command(monkeypatch):
+    monkeypatch.setattr(
+        iperf_module.utils, "mm_cc_exec_with_prefix", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(iperf_module.utils, "mm_wait_for_prefix", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        iperf_module.utils,
+        "mm_get_cc_responses",
+        lambda mm, prefix: [{"stdout": "", "exitcode": 1}],
+    )
+
+    iperf = component(metadata(), LINUX_NODES)
+    iperf._mm = FakeMinimega()
+
+    with pytest.raises(RuntimeError, match="failed to execute command 'uptime'"):
+        iperf._run_multi("uptime", "iperf=1 os=linux", "up", 3)
+
+
 # minimega expands a bare `$name` in an inline cc command before the VM sees it;
 # `$(...)` survives.
 BARE_VARIABLE = re.compile(r"\$(?!\()[A-Za-z_@$]")
