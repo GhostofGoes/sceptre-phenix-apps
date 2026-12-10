@@ -1,6 +1,8 @@
 import json
 import os
 import subprocess
+import sys
+import time
 import uuid
 from ipaddress import ip_address
 from pathlib import Path
@@ -13,6 +15,10 @@ from phenix_apps.apps.scorch.app import MetadataBlock
 from phenix_apps.common.logger import logger
 
 LISTENER: Final[Path] = Path(__file__).with_name("kafka_listener.py")
+
+# Seconds configure waits before checking that the listener did not exit at
+# once, on a missing module or an unreachable broker.
+LISTENER_STARTUP_GRACE: Final[float] = 2.0
 
 
 def _none_is_empty(v: object) -> object:
@@ -110,10 +116,12 @@ class Kafka(ComponentBase):
 
         topics_str = json.dumps([t.model_dump() for t in config.topics])
 
-        # pass the inputs to the python file (which we execute as a
-        # separate process); an argv list, so no value needs shell quoting
+        # pass the inputs to the python file (which we execute as a separate
+        # process) under this interpreter: it needs kafka-python, which the
+        # python3 on PATH lacks when phenix-apps is installed in a virtualenv.
+        # An argv list, so no value needs shell quoting
         command = [
-            "python3",
+            sys.executable,
             str(LISTENER),
             str(config.csv),
             str(self.path),
@@ -135,15 +143,19 @@ class Kafka(ComponentBase):
                     stderr=log,
                     start_new_session=True,
                 )
-
-            # write PID to a file so that it can be found
-            # and killed later
-            self._create_pid_file(response.pid)
-
-            # prevents hang
-            response.poll()
         except Exception as e:
-            logger.error(f"Error running listener executable. See: {e}")
+            raise RuntimeError(f"Error running listener executable. See: {e}") from e
+
+        time.sleep(LISTENER_STARTUP_GRACE)
+        if (status := response.poll()) is not None:
+            raise RuntimeError(
+                f"kafka listener exited with status {status} right after starting; "
+                f"see {log_path}"
+            )
+
+        # write PID to a file so that it can be found
+        # and killed later
+        self._create_pid_file(response.pid)
 
     def _create_pid_file(self, pid):
         # writes PID to the unique .pid file

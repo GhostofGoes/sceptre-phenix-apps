@@ -136,11 +136,16 @@ def test_stop_kills_python_and_collects_the_log(monkeypatch):
         utils, "mm_kill_process", lambda mm, **kw: killed.append(kw["cc_filter"])
     )
     monkeypatch.setattr(
-        utils, "mm_delete_file", lambda mm, flt, path: deleted.append((flt, path))
+        utils,
+        "mm_delete_file",
+        lambda mm, flt, path, **kw: deleted.append((flt, path, kw)),
     )
     comp.recv_file = lambda host, path: received.append((host, path))
     comp.stop()
 
     assert killed == ["name=opc"]
     assert received == [("opc", "/opcexport/scada_to_elastic.log")]
-    assert deleted == [("name=opc", "/opcexport/scada_to_elastic.log")]
+    # the OPC host is Windows, where the log is deleted with del, not rm
+    assert deleted == [
+        ("name=opc", "/opcexport/scada_to_elastic.log", {"os_type": "windows"})
+    ]
