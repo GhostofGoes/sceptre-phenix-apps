@@ -10,6 +10,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"phenix-apps/util"
+	"phenix/types"
+	"phenix/util/mm"
 )
 
 func TestFilterVMs(t *testing.T) {
@@ -132,16 +136,20 @@ func TestRunRejectsAnUnknownStage(t *testing.T) {
 	assert.Empty(t, stdout.String())
 }
 
-func TestRunPassesTheExperimentThroughTheRunningStage(t *testing.T) {
+// The app has no work in the running and post-launch stages, so it passes the
+// experiment through unchanged.
+func TestRunPassesTheExperimentThroughStagesWithoutWork(t *testing.T) {
 	testEnv(t, false)
 
 	body, err := json.Marshal(testExperiment(t, nil, nil))
 	require.NoError(t, err)
 
-	var stdout bytes.Buffer
+	for _, stage := range []string{"running", "post-launch"} {
+		var stdout bytes.Buffer
 
-	require.NoError(t, run(testLogger(), []string{"running"}, bytes.NewReader(body), &stdout))
-	assert.Equal(t, string(body), stdout.String())
+		require.NoError(t, run(testLogger(), []string{stage}, bytes.NewReader(body), &stdout), stage)
+		assert.Equal(t, string(body), stdout.String(), stage)
+	}
 }
 
 func TestRunRejectsStdinThatIsNotAnExperiment(t *testing.T) {
@@ -314,4 +322,86 @@ func testExperiment(t *testing.T, appMetadata, appStatus map[string]any) map[str
 			"apps":      appStatus,
 		},
 	}
+}
+
+func TestCleanupWithoutMirrorStatusIsNoOp(t *testing.T) {
+	t.Parallel()
+
+	for name, apps := range map[string]string{
+		"no app status":    `{}`,
+		"only another app": `{"tap": {"host": "node1"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			exp := cleanupExperiment(t, apps)
+			require.NoError(t, cleanup(slog.Default(), exp, false))
+		})
+	}
+}
+
+func TestCleanupRejectsMalformedMirrorStatus(t *testing.T) {
+	t.Parallel()
+
+	exp := cleanupExperiment(t, `{"mirror": "not a status"}`)
+	require.ErrorContains(t, cleanup(slog.Default(), exp, false), "decoding app status")
+}
+
+// cleanupExperiment has the mirror app and no scheduled VMs, so cleanup makes no
+// minimega calls.
+func cleanupExperiment(t *testing.T, appStatus string) *types.Experiment {
+	t.Helper()
+
+	exp, err := util.DecodeExperiment([]byte(`{
+		"metadata": {"name": "exp"},
+		"spec": {
+			"experimentName": "exp",
+			"defaultBridge": "phenix",
+			"scenario": {"apps": [{"name": "mirror"}]}
+		},
+		"status": {"apps": ` + appStatus + `}
+	}`))
+	require.NoError(t, err)
+
+	return exp
+}
+
+// fakeMM answers the mirror lookup with stale and records the shell commands.
+type fakeMM struct {
+	mm.MM
+
+	stale string
+	cmds  []string
+}
+
+func (f *fakeMM) MeshShellResponse(_, cmd string) (string, error) {
+	f.cmds = append(f.cmds, cmd)
+
+	return f.stale, nil
+}
+
+func (f *fakeMM) MeshShell(_, cmd string) error {
+	f.cmds = append(f.cmds, cmd)
+
+	return nil
+}
+
+//nolint:paralleltest // replaces the package-wide mm.DefaultMM
+func TestClearMirrorRemovesWhatAKilledStartLeft(t *testing.T) {
+	fake := &fakeMM{stale: "6b1d6d52-6f0e-4c2c-9d4f-0d3c4e5f6a7b"} //nolint:exhaustruct // MM unused
+	orig := mm.DefaultMM
+	mm.DefaultMM = fake //nolint:reassign // DefaultMM is how phenix swaps minimega out
+
+	t.Cleanup(func() { mm.DefaultMM = orig }) //nolint:reassign // restores the swap above
+
+	name := mirrorName("exp", "monitor")
+	require.Len(t, name, mirrorNameLength)
+	require.Equal(t, name, mirrorName("exp", "monitor"))
+
+	require.NoError(t, clearMirror(slog.Default(), "phenix", name, "node1"))
+	assert.Equal(t, []string{
+		"ovs-vsctl --bare --columns=_uuid find mirror name=" + name,
+		"ovs-vsctl remove bridge phenix mirrors 6b1d6d52-6f0e-4c2c-9d4f-0d3c4e5f6a7b",
+		"ovs-vsctl --if-exists del-port phenix " + name,
+	}, fake.cmds)
 }

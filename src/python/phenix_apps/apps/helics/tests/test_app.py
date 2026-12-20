@@ -83,7 +83,7 @@ def test_sub_broker_counts_every_federate_in_any_form(tmp_path):
     sub_broker_app(tmp_path, ["10.0.0.2", "sub|IF0", "10.0.0.2:24000"]).pre_start()
 
     script = (tmp_path / "sub-broker.sh").read_text()
-    assert script.count("helics_broker") == 1
+    assert script.count("--name ") == 1
     assert "-f3 " in script
 
 
@@ -91,6 +91,42 @@ def test_two_sub_broker_endpoints_on_one_host(tmp_path):
     sub_broker_app(tmp_path, ["10.0.0.2:24000", "10.0.0.2:24001"]).pre_start()
 
     script = (tmp_path / "sub-broker.sh").read_text()
-    assert script.count("helics_broker") == 2
+    assert script.count("--name ") == 2
     assert "--local_interface 10.0.0.2:24001" in script
     assert "--subbrokers 2 " in (tmp_path / "root-broker.sh").read_text()
+
+
+@pytest.mark.parametrize(
+    ("brokers", "subbrokers"),
+    [([], None), (["10.0.0.2"], "--subbrokers 1 ")],
+    ids=["flat", "hierarchical"],
+)
+def test_root_broker_always_serves_the_web_api(tmp_path, brokers, subbrokers):
+    sub_broker_app(tmp_path, brokers).pre_start()
+
+    script = (tmp_path / "root-broker.sh").read_text()
+    assert '--web --http_server_args="--http_port=8080 --external"' in script
+    assert ("--subbrokers" in script) == bool(subbrokers)
+    if subbrokers:
+        assert subbrokers in script
+
+
+def test_broker_flags(tmp_path):
+    app = sub_broker_app(tmp_path, ["10.0.0.2"])
+    app.metadata["broker"].update(
+        {"dynamic": True, "disconnect-on-lost-connection": "false"}
+    )
+    app.pre_start()
+
+    for name in ("root", "sub"):
+        script = (tmp_path / f"{name}-broker.sh").read_text()
+        assert "--dynamic" in script
+        assert "disconnect_on_lost_connection" not in script
+
+
+def test_broker_flags_default(tmp_path):
+    sub_broker_app(tmp_path, ["10.0.0.2"]).pre_start()
+
+    script = (tmp_path / "sub-broker.sh").read_text()
+    assert "--dynamic" not in script
+    assert "grep -q -e --disconnect_on_lost_connection" in script

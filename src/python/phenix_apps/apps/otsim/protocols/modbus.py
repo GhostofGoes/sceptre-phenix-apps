@@ -1,6 +1,6 @@
 import lxml.etree as ET
 
-from phenix_apps.apps.otsim.protocols.protocol import Protocol, resolve_endpoint
+from phenix_apps.apps.otsim.protocols.protocol import Protocol, add_transport
 
 # Registers each OT-sim Modbus data type spans (OT-sim modbus/util/register.go).
 # Without a data-type attribute OT-sim reads and writes uint16.
@@ -26,10 +26,7 @@ class Modbus(Protocol):
         self.mode = mode
 
         self.root = ET.Element("modbus", {"name": name, "mode": mode})
-        endpoint = ET.SubElement(self.root, "endpoint")
-
-        ip, port = resolve_endpoint(node, "modbus", 502)
-        endpoint.text = f"{ip}:{port}"
+        add_transport(self.root, mode, node, "modbus", 502, str)
 
     def registers_to_xml(self, registers):
         for reg in registers:

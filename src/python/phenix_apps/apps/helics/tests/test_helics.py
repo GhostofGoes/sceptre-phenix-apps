@@ -74,6 +74,16 @@ def test_sub_broker_address_forms(run_helics, broker):
     assert "-f2" in root
 
 
+def _launches(script):
+    """The number of brokers a script starts: its lines that run helics_broker.
+
+    A line can also call helics_broker --help to see which flags it takes.
+    """
+    return sum(
+        line.lstrip().startswith("helics_broker ") for line in script.splitlines()
+    )
+
+
 def test_federates_sharing_a_sub_broker_add_up(run_helics):
     app = run_helics(
         [
@@ -83,7 +93,7 @@ def test_federates_sharing_a_sub_broker_add_up(run_helics):
     )
 
     sub = _script(app, "sub")
-    assert sub.count("helics_broker") == 1
+    assert _launches(sub) == 1
     assert "-f3" in sub
     assert "--loglevel debug" in sub
     assert "--subbrokers 1" in _script(app, "power")
@@ -98,7 +108,7 @@ def test_two_sub_brokers_on_one_host(run_helics):
     )
 
     sub = _script(app, "sub")
-    assert sub.count("helics_broker") == 2
+    assert _launches(sub) == 2
     assert "--local_interface 10.20.0.12:24000" in sub
     assert "--local_interface 10.20.0.12:24001" in sub
 

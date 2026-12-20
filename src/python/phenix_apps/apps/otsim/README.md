@@ -46,6 +46,16 @@ spec:
           scan-rate: 5      # DNP3 master scan rate in seconds; FEPs default to 5 when
                             # `helics` is set, fd-clients only use it if set explicitly,
                             # otherwise the ot-sim default (30) applies
+          # Both default to false, and nothing is written to the I/O module
+          # config unless set. They need HELICS brokers that take late
+          # federates (started with `--dynamic`, which the helics app does
+          # not do) and a version of ot-sim whose I/O module knows the
+          # options; older versions ignore them.
+          reconnectable: true # take up the values of a federate that left the
+                              # federation and joined again, instead of keeping
+                              # the last value it published before it left
+          reentrant: true     # let a restarted I/O module join the federation
+                              # again under the same name
         message-bus:
           pull-endpoint: tcp://127.0.0.1:1234 # this is the default
           pub-endpoint: tcp://127.0.0.1:5678  # this is the default
@@ -170,6 +180,8 @@ spec:
             federate: # value can be a string or map; string value used directly as name for federate
               name: outstation-fed # name to use for this federate; defaults to hostname if not provided
               log-level: SUMMARY   # log level to pass to I/O module's init string; this is the default
+            reconnectable: false # defaults to helics.reconnectable in app metadata if not set here
+            reentrant: false     # defaults to helics.reentrant in app metadata if not set here
 
           # The `modbus` and `dnp3` sections can take two forms. The first
           # is an array of device name/type configs, in which case the app
@@ -183,7 +195,9 @@ spec:
           # to listen on or it can be an interface name:port to listen on,
           # in which case the IP is pulled from the topology file. For
           # either, if no port is specified, the default port for the
-          # protocol will be used.
+          # protocol will be used. Instead of `interface`, the map can hold
+          # a `serial` block to serve the protocol on a serial port; see
+          # "Serial links" below.
 
           modbus:
           # Will default to listening on port 502 of the IP configured for
@@ -235,6 +249,47 @@ spec:
                           # Clients are named `modbus-client-<host>` and
                           # `dnp3-client-<host>`, and publish `<name>.connected`.
 ```
+# Serial links
+
+OT-sim does not create serial ports. Configure serial interfaces on both VMs
+using the phēnix core `serial` app before starting OT-sim.
+
+Set `serial` instead of `interface` in the server's `dnp3` or `modbus` metadata.
+Polling FEPs and field clients use the same serial settings; an FEP's
+downstream server remains on TCP unless configured separately. Match the device
+and line settings to the serial interfaces.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `device` | required | Serial device the server opens, e.g. `/dev/ttyS1` |
+| `client-device` | `device` | Serial device a client polling this host opens on its own VM |
+| `baud-rate` | `115200` | Positive integer |
+| `data-bits` | `8` | `5`, `6`, `7` or `8` |
+| `stop-bits` | `1` | `1` or `2` |
+| `parity` | `none` | `none`, `even` or `odd` |
+
+## Serial example
+
+An IED and RTU using `/dev/ttySER0` at 9600 baud:
+
+```yaml
+hosts:
+- hostname: ied
+  metadata:
+    type: fd-server
+    dnp3:
+      serial:
+        device: /dev/ttySER0
+        baud-rate: 9600
+      devices:
+      - name: brkr-1
+        type: breaker
+- hostname: rtu
+  metadata:
+    type: fep
+    upstream: [ied]
+```
+
 # Node-RED
 [Node-RED](https://www.node-red.dev/) is a coding software that is
 used for creating flows of data between systems.
