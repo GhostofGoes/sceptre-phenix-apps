@@ -136,16 +136,20 @@ func TestRunRejectsAnUnknownStage(t *testing.T) {
 	assert.Empty(t, stdout.String())
 }
 
-func TestRunPassesTheExperimentThroughTheRunningStage(t *testing.T) {
+// The app has no work in the running and post-launch stages, so it passes the
+// experiment through unchanged.
+func TestRunPassesTheExperimentThroughStagesWithoutWork(t *testing.T) {
 	testEnv(t, false)
 
 	body, err := json.Marshal(testExperiment(t, nil, nil))
 	require.NoError(t, err)
 
-	var stdout bytes.Buffer
+	for _, stage := range []string{"running", "post-launch"} {
+		var stdout bytes.Buffer
 
-	require.NoError(t, run(testLogger(), []string{"running"}, bytes.NewReader(body), &stdout))
-	assert.Equal(t, string(body), stdout.String())
+		require.NoError(t, run(testLogger(), []string{stage}, bytes.NewReader(body), &stdout), stage)
+		assert.Equal(t, string(body), stdout.String(), stage)
+	}
 }
 
 func TestRunRejectsStdinThatIsNotAnExperiment(t *testing.T) {

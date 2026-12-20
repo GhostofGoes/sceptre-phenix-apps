@@ -66,7 +66,7 @@ func run(log *slog.Logger, args []string, stdin io.Reader, stdout io.Writer) err
 	}
 
 	if !isStage(stage) {
-		return fmt.Errorf("unknown stage %q, want configure, pre-start, post-start, running or cleanup", stage)
+		return fmt.Errorf("unknown stage %q, want configure, pre-start, post-launch, post-start, running or cleanup", stage)
 	}
 
 	return processExperiment(log, stage, util.IsDryRun(), stdin, stdout)
@@ -75,7 +75,7 @@ func run(log *slog.Logger, args []string, stdin io.Reader, stdout io.Writer) err
 // isStage reports whether stage is a lifecycle stage phenix runs an app with.
 func isStage(stage string) bool {
 	switch stage {
-	case "configure", "pre-start", "post-start", "running", "cleanup":
+	case "configure", "pre-start", "post-launch", "post-start", "running", "cleanup":
 		return true
 	default:
 		return false
