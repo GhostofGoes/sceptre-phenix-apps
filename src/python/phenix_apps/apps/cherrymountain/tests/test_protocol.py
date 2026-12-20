@@ -82,8 +82,27 @@ def test_failure_exits_nonzero_and_logs_json(experiment: dict[str, Any]) -> None
     assert any("metadata.type: not a known host type" in m for m in messages)
 
 
-def test_unknown_stage_is_refused(experiment: dict[str, Any]) -> None:
-    assert run_cli("start", experiment).returncode == 2
+def test_an_unknown_stage_passes_the_experiment_through(
+    experiment: dict[str, Any],
+) -> None:
+    """phenix runs every stage of every app, so a stage that phenix adds later
+    must pass through an app that does not know it: the experiment comes back
+    unchanged, with a warning and no error."""
+    proc = run_cli("start", experiment)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == experiment
+    logs = [json.loads(line) for line in proc.stderr.splitlines()]
+    assert any(
+        entry["level"] == "WARNING" and "Unknown stage 'start'" in entry["msg"]
+        for entry in logs
+    )
+
+
+def test_the_post_launch_stage_changes_nothing(experiment: dict[str, Any]) -> None:
+    """phenix has a post-launch stage, and this app has no work in it."""
+    proc = run_cli("post-launch", experiment)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == experiment
 
 
 def readme_blocks() -> list[Any]:
