@@ -66,7 +66,10 @@ func run(log *slog.Logger, args []string, stdin io.Reader, stdout io.Writer) err
 	}
 
 	if !isStage(stage) {
-		return fmt.Errorf("unknown stage %q, want configure, pre-start, post-launch, post-start, running or cleanup", stage)
+		return fmt.Errorf(
+			"unknown stage %q, want configure, pre-start, post-launch, post-start, running or cleanup",
+			stage,
+		)
 	}
 
 	return processExperiment(log, stage, util.IsDryRun(), stdin, stdout)
