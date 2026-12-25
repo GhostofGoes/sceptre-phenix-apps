@@ -7,13 +7,14 @@ outside the VM with minimega instead.
 ```
 type:   tcpdump
 exe:    phenix-scorch-component-tcpdump
-stages: start, stop
+stages: start, stop, cleanup
 ```
 
 | Stage | What it does |
 |---|---|
 | `start` | For each VM: checks `tcpdump` is installed and the interface exists, stops a tcpdump left behind by an earlier failed `stop` (found through `/dump-<iface>.pid`), brings the interface up, and starts `tcpdump <options> -i <iface> -U -w /dump-<iface>.pcap <filter>` in the background from a launcher script it sends to the VM, recording its PID in `/dump-<iface>.pid` and its stderr in `/dump-<iface>.err`. |
 | `stop` | For each VM: stops the tcpdump whose PID is in `/dump-<iface>.pid` (other tcpdumps are left alone), copies the capture to the run directory, deletes the capture, PID file and stderr file from the VM, and optionally converts it to JSON. |
+| `cleanup` | Stops the tcpdumps of a run whose `stop` did not run. Their captures stay in the VMs, in `/dump-<iface>.pcap`, until the next `start`. Does nothing after a `stop`. |
 
 To check a config before an experiment: `phenix-scorch-validate scenario.yaml`
 
@@ -36,6 +37,10 @@ so a Filebeat path written for one does not match the other.
   client running and registered, and a writable `/` with room for the capture.
 - `tshark` on the headnode (the host running phenix, not the VMs), for
   `convert_to_json`.
+- The component listed in `start`, `stop` and `cleanup` of the run. When a run
+  ended without its `stop` stage (phēnix was stopped, or an older phēnix canceled
+  the run), its tcpdumps go on until
+  `phenix experiment scorch <experiment> --run <N> --cleanup` executes `cleanup`.
 
 ## Metadata
 
@@ -114,6 +119,7 @@ components:
 | `timed out after <grace>s waiting for miniccc client on VM <vm> (uuid ...)` | miniccc is not running in the guest, or the VM is down. Start it, or wait longer (`PHENIX_CC_*` settings). |
 | `vms.0.iface: Field required` | `iface` is missing (also what you see if you wrote `interface:`). |
 | `could not stop tcpdump in VM <vm> using /dump-<iface>.pid` (logged at `stop`) | The PID file is missing or its process is gone, so tcpdump may have exited early or never started; read `/dump-<iface>.err` in the VM for why. `stop` carries on and collects what exists. |
+| `failed to stop tcpdump in VM <vm>: ...` (at `cleanup`) | The command did not run in the VM. The other VMs are done. Run the `cleanup` stage again. |
 | `PCAP --> JSON conversion of <file> failed` or `timed out` (logged at `stop`) | `tshark` is missing on the headnode, rejected the capture, or exceeded `convertTimeout`. `stop` carries on; that `.pcap.jsonl` is empty or incomplete. |
 | `<name> is in a start list but not in the matching stop list` / `listed after the collector in stop` (warning at `start`) | List the component in `stop`, before `collector`, so its captures are collected. |
 

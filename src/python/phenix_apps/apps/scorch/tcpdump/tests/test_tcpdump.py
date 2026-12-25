@@ -304,6 +304,31 @@ def test_start_stops_a_lingering_tcpdump(monkeypatch, tmp_path, caplog_loguru):
     assert "left running in VM aa" in caplog_loguru()
 
 
+def test_cleanup_ends_every_tcpdump_and_goes_on_after_a_failure(monkeypatch, tmp_path):
+    component, mm, _ = make_component(MD, tmp_path, monkeypatch)
+    running = {"aa": "/dump-eth0.pid", "bb": "/dump-eth1.pid"}
+    down = {"aa"}
+
+    def exec_wait(_, vm, cmd):
+        if vm in down:
+            raise RuntimeError("timed out")
+        pidfile = running.pop(vm, None)
+        assert pidfile is None or f"kill $(cat {pidfile})" in cmd
+        return {"stdout": "killed" if pidfile else None, "exitcode": 0}
+
+    monkeypatch.setattr("phenix_apps.common.utils.mm_exec_wait", exec_wait)
+
+    with pytest.raises(RuntimeError, match="failed to stop tcpdump in VM aa: timed"):
+        component.cleanup()
+    assert running == {"aa": "/dump-eth0.pid"}
+
+    down.clear()
+    component.cleanup()
+    assert running == {}
+    component.cleanup()  # nothing is left
+    assert mm.log == []  # and the captures stay in the VMs
+
+
 def test_conversion_failure_and_timeout_are_logged_not_raised(
     monkeypatch, tmp_path, caplog_loguru
 ):

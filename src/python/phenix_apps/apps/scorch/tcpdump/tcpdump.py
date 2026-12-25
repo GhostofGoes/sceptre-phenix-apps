@@ -108,17 +108,8 @@ class TCPDump(ComponentBase):
                     )
 
             # a pid file left by a failed stop or cleanup; stop its tcpdump so
-            # the new capture does not fight it over the file. minimega expands
-            # a bare $name in an inline cc command (to nothing), so only
-            # $(...) is used here; anything else goes through a script file.
-            res = utils.mm_exec_wait(
-                self.mm,
-                vm.hostname,
-                f"bash -c 'if [ -s {pidfile} ] && "
-                f"[ $(cat /proc/$(cat {pidfile})/comm) = tcpdump ]; "
-                f"then kill $(cat {pidfile}); echo killed; fi; rm -f {pidfile}'",
-            )
-            if res["stdout"]:
+            # the new capture does not fight it over the file
+            if self._end_tcpdump(vm):
                 logger.warning(
                     f"stopped a tcpdump left running in VM {vm.hostname} by an "
                     f"earlier run ({pidfile})"
@@ -203,6 +194,42 @@ class TCPDump(ComponentBase):
                     )
 
         logger.info(f"Stopped user component: {self.name}")
+
+    def cleanup(self):
+        """For a run whose stop did not execute, such as one that was killed."""
+        logger.info(f"Cleaning up user component: {self.name}")
+
+        failed = []
+        for vm in self.config.vms:
+            try:
+                if self._end_tcpdump(vm):
+                    logger.warning(
+                        f"stopped the tcpdump in VM {vm.hostname}; its capture "
+                        f"stays there, in /dump-{vm.iface}.pcap"
+                    )
+            except Exception as ex:
+                # the others still have to end
+                failed.append(f"{vm.hostname}: {ex}")
+        if failed:
+            raise RuntimeError(f"failed to stop tcpdump in VM {'; '.join(failed)}")
+
+        logger.info(f"Cleaned up user component: {self.name}")
+
+    def _end_tcpdump(self, vm: VM) -> bool:
+        """Stop the tcpdump of the VM's PID file, if it runs, and remove the file.
+        Return whether it ran."""
+
+        pidfile = f"/dump-{vm.iface}.pid"
+        # minimega expands a bare $name in an inline cc command (to nothing), so
+        # only $(...) is used here; anything else goes through a script file.
+        res = utils.mm_exec_wait(
+            self.mm,
+            vm.hostname,
+            f"bash -c 'if [ -s {pidfile} ] && "
+            f"[ $(cat /proc/$(cat {pidfile})/comm) = tcpdump ]; "
+            f"then kill $(cat {pidfile}); echo killed; fi; rm -f {pidfile}'",
+        )
+        return bool(res["stdout"])
 
     def _send_script(self, hostname: str, name: str, body: str) -> str:
         """Send a script to the VM via cc; return its path there.
