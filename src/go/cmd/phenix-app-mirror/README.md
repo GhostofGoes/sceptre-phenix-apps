@@ -34,6 +34,7 @@ spec:
 | Host metadata field | Default | Meaning |
 | --- | --- | --- |
 | `interface` | required | Interface on the target VM that receives mirrored traffic. This is not the cluster-host mirror tap name. |
+| `setupOVS` | `false` | Set up Open vSwitch in the target VM, which must run Linux and have Open vSwitch installed. See below. |
 
 Given the above configuration, each cluster host participating in the
 experiment except for the cluster host the `monitor` VM is scheduled on will
@@ -44,6 +45,23 @@ or firewalls, using the GRE tunnel as the destination port for the mirrored
 traffic, except for the cluster host the `monitor` VM is scheduled on, which
 will instead use the tap of the `IF0` interface for the `monitor` VM as the
 mirror destination.
+
+The tunnel ports have `df_default=false`: a full-size frame does not fit in one
+packet of the network between the cluster hosts once the tunnel headers are
+added, so it is sent in fragments. With Open vSwitch's default it would be lost.
+
+#### Capture in the target VM
+
+The target VM receives the mirrored frames inside a tunnel. With
+`setupOVS: true` the app injects the startup script
+`/etc/phenix/startup/99-setup-ovs.sh`, which unpacks them: it creates the bridge
+`phenix` with the GRE port `sniffer`, sends every frame that arrives there to the
+interface `phenix`, and brings that interface up. Capture on the interface
+`phenix`. The frames keep their VLAN tag, so a filter needs `vlan and` first
+(`tcpdump -i phenix 'vlan and icmp'`).
+
+If Open vSwitch restarts in the VM, run the script again: Open vSwitch keeps the
+bridge and the port, but not the flow.
 
 #### Output
 

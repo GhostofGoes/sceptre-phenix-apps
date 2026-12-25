@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"inet.af/netaddr"
 
 	"phenix-apps/util"
 	"phenix/types"
@@ -404,4 +406,55 @@ func TestClearMirrorRemovesWhatAKilledStartLeft(t *testing.T) {
 		"ovs-vsctl remove bridge phenix mirrors 6b1d6d52-6f0e-4c2c-9d4f-0d3c4e5f6a7b",
 		"ovs-vsctl --if-exists del-port phenix " + name,
 	}, fake.cmds)
+}
+
+//nolint:paralleltest // replaces the package-wide mm.DefaultMM
+func TestTunnelsLetFullSizeFramesFragment(t *testing.T) {
+	var gre, v1, v2 MirrorAppMetadataV1
+
+	v1.ERSPAN.Enabled, v1.ERSPAN.Version, v1.ERSPAN.Index = true, 1, 7
+	v2.ERSPAN.Enabled, v2.ERSPAN.Version, v2.ERSPAN.HardwareID = true, 2, 4
+
+	for _, tc := range []struct {
+		amd  MirrorAppMetadataV1
+		want string
+	}{
+		{gre, "type=gre options:remote_ip=10.0.0.2 options:df_default=false"},
+		{v1, "type=erspan options:remote_ip=10.0.0.2 options:df_default=false " +
+			"options:erspan_ver=1 options:erspan_idx=7"},
+		{v2, "type=erspan options:remote_ip=10.0.0.2 options:df_default=false " +
+			"options:erspan_ver=2 options:erspan_dir=0 options:erspan_hwid=4"},
+	} {
+		fake := &fakeMM{} //nolint:exhaustruct // MM unused
+		orig := mm.DefaultMM
+		mm.DefaultMM = fake //nolint:reassign // DefaultMM is how phenix swaps minimega out
+		tc.amd.MirrorBridge = "phenix"
+		err := createTunnel(testLogger(), tc.amd, "m1", netaddr.MustParseIP("10.0.0.2"), "monitor", "host1", false)
+		mm.DefaultMM = orig //nolint:reassign // restores the swap above
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"ovs-vsctl add-port phenix m1 -- set interface m1 " + tc.want}, fake.cmds)
+	}
+}
+
+// The guest's bridge alone drops the frames to addresses that it learned.
+func TestSetupOVSSendsEveryMirroredFrameToTheCaptureInterface(t *testing.T) {
+	testEnv(t, true)
+
+	body, err := json.Marshal(testExperiment(t, nil, nil))
+	require.NoError(t, err)
+
+	exp, err := util.DecodeExperiment(
+		bytes.Replace(body, []byte(`"interface":`), []byte(`"setupOVS":true,"interface":`), 1),
+	)
+	require.NoError(t, err)
+	require.NoError(t, preStart(testLogger(), exp, true))
+
+	script, err := os.ReadFile(filepath.Join(exp.Spec.BaseDir(), "startup", "monh-setup-ovs.sh"))
+	require.NoError(t, err)
+
+	_, afterPort, found := strings.Cut(string(script), "add-port phenix sniffer ")
+	require.True(t, found)
+	assert.Contains(t, afterPort, "\novs-ofctl add-flow phenix priority=1000,in_port=sniffer,actions=output:phenix\n")
+	assert.Contains(t, afterPort, "\nip link set phenix up promisc on\n")
 }

@@ -666,6 +666,10 @@ func setupTunnelAndMirror(
 	return nil
 }
 
+// createTunnel adds the tunnel port to the target VM. A mirrored frame can be as
+// large as the path between the cluster hosts allows, so it does not fit once the
+// tunnel headers are added. Open vSwitch forbids to fragment it by default, and
+// then drops it without an error: df_default=false permits the fragments.
 func createTunnel(
 	log *slog.Logger,
 	amd MirrorAppMetadataV1,
@@ -700,7 +704,7 @@ func createERSPANTunnel(
 		//nolint:lll // command
 		// Create ERSPAN v1 tunnel to target VM
 		cmd = fmt.Sprintf(
-			`ovs-vsctl add-port %s %s -- set interface %s type=erspan options:remote_ip=%s options:erspan_ver=%d options:erspan_idx=%d`,
+			`ovs-vsctl add-port %s %s -- set interface %s type=erspan options:remote_ip=%s options:df_default=false options:erspan_ver=%d options:erspan_idx=%d`,
 			amd.MirrorBridge,
 			name,
 			name,
@@ -712,7 +716,7 @@ func createERSPANTunnel(
 		//nolint:lll // command
 		// Create ERSPAN v2 tunnel to target VM
 		cmd = fmt.Sprintf(
-			`ovs-vsctl add-port %s %s -- set interface %s type=erspan options:remote_ip=%s options:erspan_ver=%d options:erspan_dir=%d options:erspan_hwid=%d`,
+			`ovs-vsctl add-port %s %s -- set interface %s type=erspan options:remote_ip=%s options:df_default=false options:erspan_ver=%d options:erspan_dir=%d options:erspan_hwid=%d`,
 			amd.MirrorBridge,
 			name,
 			name,
@@ -759,7 +763,7 @@ func createGRETunnel(
 
 	// Create GRE tunnel to target VM
 	cmd := fmt.Sprintf(
-		`ovs-vsctl add-port %s %s -- set interface %s type=gre options:remote_ip=%s`,
+		`ovs-vsctl add-port %s %s -- set interface %s type=gre options:remote_ip=%s options:df_default=false`,
 		amd.MirrorBridge, name, name, targetIP,
 	)
 

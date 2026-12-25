@@ -1,2 +1,6 @@
 ovs-vsctl add-br phenix
 ovs-vsctl add-port phenix sniffer -- set interface sniffer type=gre options:remote_ip=flow
+# The bridge learns the mirrored addresses on sniffer, and then drops the frames to
+# them. This flow sends every frame on to the interface phenix instead.
+ovs-ofctl add-flow phenix priority=1000,in_port=sniffer,actions=output:phenix
+ip link set phenix up promisc on
