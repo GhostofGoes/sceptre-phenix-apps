@@ -105,7 +105,8 @@ class PCAP(ComponentBase):
 
     def __init__(self):
         ComponentBase.__init__(self, "pcap")
-        self._check_commands_available()
+        if self.stage != "cleanup":  # which processes no file
+            self._check_commands_available()
         self.execute_stage()
 
     def _check_commands_available(self):
@@ -120,18 +121,9 @@ class PCAP(ComponentBase):
 
         self._check_run_order()
 
-        vms = self.config.vms
-        # Delete only our own leftover captures. "clear capture pcap" stops
-        # every capture in the namespace, including other components' (mm's
-        # bridge capture), so it is never used here.
-        for vm in vms:
-            hostname, interface = self.get_host_and_iface(Box(vm.model_dump()))
-            try:
-                self.mm.capture_pcap_delete_vm(hostname, interface)
-            except Exception as ex:
-                # nothing to delete is the normal case
-                logger.debug(f"no leftover capture on '{hostname}' {interface}: {ex}")
+        self._end_captures()  # what a run that was killed left
 
+        vms = self.config.vms
         logger.info(f"starting capture for {len(vms)} VMs")
         try:
             for i, vm in enumerate(vms):
@@ -185,24 +177,91 @@ class PCAP(ComponentBase):
         ):
             logger.warning(message)
 
-    def _stop_captures(self) -> tuple[list[Path], dict[str, str]]:
-        """Stop the capture on each listed interface; return the capture files
-        and which VM each came from, for the DoS special processing."""
+    def _captures(self) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+        """minimega's captures, as (the ones of this component, all others).
+
+        A capture is ours when it writes to `scorch/run-<run>/<name>/`. That of
+        another run or loop is one that was left running, because phenix executes
+        one run of an experiment at a time."""
+
+        own: list[dict[str, str]] = []
+        others: list[dict[str, str]] = []
+        scorch = self.files_dir / "scorch"
+
+        for resp in self.mm.capture():
+            header = resp.get("Header") or []
+            for row in resp.get("Tabular") or []:
+                capture = {**dict(zip(header, row, strict=False)), "host": resp["Host"]}
+                path = Path(capture["path"])
+                ours = path.is_relative_to(scorch) and path.is_relative_to(
+                    scorch / path.relative_to(scorch).parts[0] / self.name
+                )
+                (own if ours else others).append(capture)
+
+        return own, others
+
+    def _end_captures(self) -> bool:
+        """End the captures that this component started, and no other capture in
+        the namespace, also not one on the same interface. Return whether there
+        was one."""
+
+        own, others = self._captures()
+        errors: dict[str, Exception] = {}  # by path
+
+        for capture in own:
+            logger.info(
+                f"stopping PCAP capture of {capture['interface']} to {capture['path']}"
+            )
+            try:
+                self._end_capture(capture, others)
+            except Exception as ex:
+                errors[capture["path"]] = ex  # the others still have to end
+
+        # look again: minimega reports no error for a host that does not answer
+        left = self._captures()[0] if own else []
+        if left:
+            raise RuntimeError(
+                "failed to stop the capture of "
+                + "; ".join(
+                    f"{c['interface']} to {c['path']}: "
+                    f"{errors.get(c['path'], 'minimega still lists it')}"
+                    for c in left
+                )
+            )
+
+        return bool(own)
+
+    def _end_capture(
+        self, capture: dict[str, str], others: list[dict[str, str]]
+    ) -> None:
+        if "id" not in capture:
+            # minimega before 3.4.0 can only end every capture of an interface
+            vm, _, interface = capture["interface"].rpartition(":")
+            for other in others:
+                if other["interface"] == capture["interface"]:
+                    logger.warning(
+                        f"this also stops the capture to {other['path']}: minimega "
+                        "before 3.4.0 cannot stop one capture of an interface alone"
+                    )
+            self.mm.capture_pcap_delete_vm(vm, interface)
+        elif capture["host"] == self.mm.echo("host")[0]["Host"]:
+            self.mm.capture_pcap_delete_id(capture["id"])
+        else:
+            # an ID belongs to one cluster host, and minimega does not mesh send
+            # to itself
+            self.mm.mesh_send(
+                capture["host"], f"capture pcap delete id {capture['id']}"
+            )
+
+    def _capture_files(self) -> tuple[list[Path], dict[str, str]]:
+        """Return the capture file of each listed interface, and which VM each
+        came from, for the DoS special processing."""
 
         pcap_paths = []
         host_of: dict[str, str] = {}
 
-        vms = self.config.vms
-        logger.info(f"stopping captures for {len(vms)} VMs")
-        for i, vm in enumerate(vms):
+        for vm in self.config.vms:
             hostname, interface = self.get_host_and_iface(Box(vm.model_dump()))
-
-            logger.info(
-                f"stopping PCAP capture on interface {interface} for VM {hostname} ({i + 1} of {len(vms)})"
-            )
-            # only this interface: other captures on the VM are not ours
-            self.mm.capture_pcap_delete_vm(hostname, interface)
-
             pcap_path = Path(self.base_dir, f"{hostname}-{interface}.pcap")
             pcap_paths.append(pcap_path)
             host_of[pcap_path.name] = hostname
@@ -214,7 +273,17 @@ class PCAP(ComponentBase):
 
         self._check_run_order()
 
-        pcap_paths, host_of = self._stop_captures()
+        if not self._end_captures():
+            # phenix executes stop also when a component before this one failed
+            # in start. execute_stage writes a status file for each stage.
+            if not any(self.base_dir.glob("start-*.json")):
+                logger.warning("no capture to stop: the start stage did not run")
+                return
+            if (self.base_dir / "pcap_metadata.json").is_file():
+                logger.info("the captures were stopped and processed before")
+                return
+
+        pcap_paths, host_of = self._capture_files()
 
         logger.info(f"verifying {len(pcap_paths)} PCAP files")
         pcap_metadata = {}
@@ -379,6 +448,15 @@ class PCAP(ComponentBase):
             logger.info("PCAP --> JSON conversion disabled")
 
         logger.info(f"Stopped user component: {self.name}")
+
+    def cleanup(self):
+        """For a run whose stop did not execute, such as one that was killed."""
+        logger.info(f"Cleaning up user component: {self.name}")
+
+        if not self._end_captures():
+            logger.info("no capture of this component to stop")
+
+        logger.info(f"Cleaned up user component: {self.name}")
 
     def _merge_pcaps(
         self, pcap_paths: list[Path], merged_name: str = "merged.pcap"

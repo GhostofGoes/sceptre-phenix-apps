@@ -5,13 +5,14 @@ Collects PCAPs from VMs via minimega's `capture pcap` API.
 ```
 type:   pcap
 exe:    phenix-scorch-component-pcap
-stages: start, stop
+stages: start, stop, cleanup
 ```
 
 | Stage | What it does |
 |---|---|
-| `start` | Deletes leftover captures on the listed VM interfaces, applies `filter` and `snaplen`, and starts a capture on each listed VM interface. |
+| `start` | Stops the captures that an earlier run of this component left running, applies `filter` and `snaplen`, and starts a capture on each listed VM interface. |
 | `stop` | Stops the captures, checks every file with `capinfos`, optionally merges and de-duplicates them, writes `pcap_metadata.json`, and optionally converts the files to JSON. |
+| `cleanup` | Stops the captures of a run whose `stop` did not run. It leaves the files as they are. Does nothing after a `stop`. |
 
 Capture happens in minimega's virtual switch, so the guests need nothing
 installed.
@@ -43,6 +44,10 @@ pcap_metadata.json         capinfos output for each capture, and for merged.pcap
 - The head node (the host running phenix) has `tshark`, `capinfos`, `editcap`
   and `mergecap` (the Wireshark command line tools). On Debian or Ubuntu:
   `sudo apt install -y tshark wireshark-common`.
+- List the component in `start`, `stop` and `cleanup` of the run. When a run
+  ended without its `stop` stage (phēnix was stopped, or an older phēnix canceled
+  the run), its captures go on until
+  `phenix experiment scorch <experiment> --run <N> --cleanup` executes `cleanup`.
 
 ## Metadata
 
@@ -148,11 +153,14 @@ To check a config before an experiment: `phenix-scorch-validate scenario.yaml`
 
 | Error | Cause and fix |
 |---|---|
-| `'tshark' is unavailable on this host, which is required for PCAP processing` | Also given for `capinfos`, `editcap` and `mergecap`. Install the Wireshark command-line tools. It fails every stage. |
+| `'tshark' is unavailable on this host, which is required for PCAP processing` | Also given for `capinfos`, `editcap` and `mergecap`. Install the Wireshark command-line tools. It fails every stage but `cleanup`. |
 | `vms: Field required` | The metadata has no `vms` list. Add one. |
 | `failed to find node "X" (config=...)` | `X` is not a VM in the topology. Fix the hostname. |
 | `interface eth9 does not exist on node X` | No interface of that name on the VM. Use an existing name or an index. |
-| `PCAP file doesn't exist: <path>` | `stop` found no file for a listed VM. `start` did not run, another component cleared the capture, or the VM was not running. |
+| `PCAP file doesn't exist: <path>` | `stop` found no file for a listed VM: `start` failed before that VM, or something deleted the file. |
+| warning `no capture to stop: the start stage did not run` | An earlier component of `start` failed. Fix that one. |
+| `failed to stop the capture of <vm>:<index> to <path>: ...` | minimega refused the command. The other captures have ended. Run the `cleanup` stage again. |
+| warning `this also stops the capture to <path>: minimega before 3.4.0 cannot stop one capture of an interface alone` | Something else also captured on that interface. Upgrade minimega. |
 | `failed validation of PCAP metadata for file <path>` | `capinfos` ran but the file is not a pcap. |
 | `PCAP merge failed, output file '<path>' doesn't exist` | `mergecap` produced nothing. Check the status file's logs. |
 
@@ -164,9 +172,9 @@ To check a config before an experiment: `phenix-scorch-validate scenario.yaml`
   start later.
 - Bridge captures are not supported here; the [`mm` component](../mm/README.md)
   has them.
-- `start` and `stop` end only the captures on the listed VM interfaces, never
-  the namespace's other captures, so the `mm` component's bridge capture can run
-  alongside `pcap`.
+- The component ends only the captures that it started, which it knows by their
+  path. A capture that something else runs, also on the same interface, goes on
+  (before minimega 3.4.0 only one on another interface).
 - Captures write for the whole time between `start` and `stop`. Use `filter`
   and `snaplen` for long runs; `create_merged_pcap` needs room for a second copy
   and `convert_to_json` output is many times larger than the capture.
