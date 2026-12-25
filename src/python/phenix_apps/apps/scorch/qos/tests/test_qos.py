@@ -354,6 +354,40 @@ def test_a_start_that_fails_halfway_is_undone(tmp_path, undo):
     assert mm.qos == {("vm-a", 0): {}, ("vm-a", 1): {}, ("vm-b", 0): {"loss": "2"}}
 
 
+@UNDO
+def test_a_failed_start_of_an_interface_listed_twice_is_undone(tmp_path, undo):
+    mm = FakeMinimega()
+    mm.refused = {"delay"}
+    component = qos(tmp_path, vms({"rate": "1 mbit"}, {"delay": "50ms"}), mm=mm)
+
+    with pytest.raises(RuntimeError, match="tc refused delay"):
+        component.start()
+    getattr(component, undo)()
+
+    assert not any(mm.qos.values())
+
+
+@UNDO
+def test_a_start_that_is_killed_halfway_is_undone(tmp_path, undo):
+    class Killed(BaseException):
+        pass
+
+    def kill(*_):
+        raise Killed
+
+    mm = FakeMinimega()
+    mm.qos["vm-a", 0] = {"rate": "10mbit"}  # which the loss replaces
+    component = qos(tmp_path, vms({"loss": 5, "delay": "50ms"}), mm=mm)
+    mm.qos_add_delay = kill
+
+    with pytest.raises(Killed):
+        component.start()
+    assert mm.qos["vm-a", 0] == {"loss": "5.0"}
+    getattr(component, undo)()
+
+    assert mm.qos["vm-a", 0] == {"rate": "10mbit"}
+
+
 def test_undo_goes_on_after_an_interface_that_fails_and_can_be_repeated(tmp_path):
     md = {"vms": [{"hostname": "vm-a", "loss": 5}, {"hostname": "vm-b", "loss": 5}]}
     component = qos(tmp_path, md)

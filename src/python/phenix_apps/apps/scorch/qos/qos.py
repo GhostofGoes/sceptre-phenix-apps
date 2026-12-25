@@ -135,7 +135,12 @@ class Link(BaseModel):
         }
         self.applied = {name: settings for name, settings in kept.items() if settings}
         ours = {k for settings in self.applied.values() for k in settings}
-        self.before = {k: v for k, v in self.before.items() if k in ours} | {
+        # a rate hides a loss or delay, and the other way round, so what ours hides
+        # is still to be put back
+        hidden = {
+            k for k in self.before if ours and (k == "rate") != ("rate" in ours)
+        } | ours
+        self.before = {k: v for k, v in self.before.items() if k in hidden} | {
             k: v for k, v in current.items() if k not in ours
         }
 
@@ -167,13 +172,11 @@ class QoS(ComponentBase):
         self._undo()  # what a run that was killed left
 
         values_applied: dict[str, dict] = defaultdict(dict)
-        vms = self.config.vms
-        logger.info(f"applying qos to {len(vms)} VMs")
+        # by hostname and interface index: one can be listed more than once
+        targets: dict[tuple[str, int], Settings] = {}
 
-        for i, vm in enumerate(vms):
+        for vm in self.config.vms:
             hostname, interface = self.get_host_and_iface(Box(vm.model_dump()))
-            where = f"interface {interface} on node {hostname} ({i + 1} of {len(vms)})"
-
             values_applied[hostname]["interface"] = interface
             settings: Settings = {}
 
@@ -198,7 +201,12 @@ class QoS(ComponentBase):
                 settings["rate"] = vm.rate.replace(" ", "")
                 values_applied[hostname]["rate"] = vm.rate
 
-            self._apply(hostname, interface, settings, where)
+            target = hostname, interface
+            targets[target] = _overlay(targets.get(target, {}), settings)
+
+        logger.info(f"applying qos to {len(targets)} VM interfaces")
+        for (hostname, interface), settings in targets.items():
+            self._apply(hostname, interface, settings)
 
         qos_path = Path(self.base_dir, "qos_values_applied.json")
         logger.info(f"saving qos values applied to {qos_path}")
@@ -217,15 +225,14 @@ class QoS(ComponentBase):
         self._undo()
         logger.info(f"Cleaned up user component: {self.name}")
 
-    def _apply(
-        self, hostname: str, interface: int, settings: Settings, where: str
-    ) -> None:
+    def _apply(self, hostname: str, interface: int, settings: Settings) -> None:
+        where = f"interface {interface} on node {hostname}"
         links = self._read_links()
         current = self._current(hostname, interface)
 
         link = links.setdefault(f"{hostname}:{interface}", Link())
         link.sync(current)
-        link.applied[self.name] = _overlay(link.applied.get(self.name, {}), settings)
+        link.applied[self.name] = settings
         # before the commands, so that a start that dies here can be undone
         self._write_links(links)
 
