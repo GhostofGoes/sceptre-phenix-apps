@@ -31,7 +31,9 @@ class Component(ComponentBase):
     def __init__(self):
         ComponentBase.__init__(self, "test")
 
-    def configure(self):
+    # typed, so that mypy fails when ComponentBase does not allow a result
+    def configure(self) -> str:
+        assert isinstance(self.config, Meta)
         return f"count={self.config.count}"
 
 
