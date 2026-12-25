@@ -1,10 +1,17 @@
 # End-to-end test of the apps against a real phenix and a real minimega with
 # KVM guests built from the sceptre-phenix-images recipes: phenix's E2E
 # workflow installs this commit's apps and runs the experiments that use them.
+#
+# Runs for a pull request, a push to main, each night and by hand. A draft pull
+# request runs it only with the ci-full label, from the moment that the label is
+# added (the Plan job of phenix's workflow decides).
 name: E2E
 
 on:
   pull_request:
+    # labeled: only ci-full starts jobs. closed: only to cancel this PR's runs
+    # (see concurrency); jobs skip it.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, closed]
     paths:
       - 'src/**'
       - '.github/workflows/e2e.yml'
@@ -28,9 +35,13 @@ permissions:
 
 # Runs of different events test different things (the nightly run adds the
 # slow shards), so they never share a group. A newer push to a pull request
-# cancels its running run; other runs finish.
+# cancels its running run; other runs finish. The event for a label other than
+# ci-full, which runs nothing, gets a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{
+    github.event.action == 'labeled' && github.event.label.name != 'ci-full' && github.run_id ||
+    github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -38,6 +49,9 @@ jobs:
     name: phenix E2E
     permissions:
       contents: read
+      # to look for the run of a pull request's previous commit, which a push
+      # that only rebased does not repeat
+      actions: read
     # First-party workflow, deliberately tracking phenix's branch so the apps
     # are tested against the phenix they will run under.
     uses: GhostofGoes/sceptre-phenix/.github/workflows/e2e-minimega.yml@ci-e2e-minimega  # zizmor: ignore[unpinned-uses]
