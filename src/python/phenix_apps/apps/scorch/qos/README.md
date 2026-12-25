@@ -5,13 +5,14 @@ Apply [minimega Quality of Service (QOS)](https://sandia-minimega.github.io/mini
 ```
 type:   qos
 exe:    phenix-scorch-component-qos
-stages: start, stop
+stages: start, stop, cleanup
 ```
 
 | Stage | What it does |
 |---|---|
 | `start` | Applies each entry's loss, delay or rate to its VM interface, and writes what it applied to `qos_values_applied.json`. |
-| `stop` | Clears all QoS from every listed VM interface. |
+| `stop` | Takes back what `start` applied. An interface gets the QoS back that something else had set on it. |
+| `cleanup` | The same, for a run whose `stop` did not run. Does nothing after a `stop`. |
 
 ## What you get
 
@@ -28,8 +29,18 @@ and the experiment record.
 
 ## Before you start
 
-List the component in `start` and `stop` of the run, or the effects stay on
-after the run.
+List the component in `start`, `stop` and `cleanup` of the run, or the effects
+can stay on after it. When a run ended without its `stop` stage (phēnix was
+stopped, or an older phēnix canceled the run),
+`phenix experiment scorch <experiment> --run <N> --cleanup` executes `cleanup`
+alone.
+
+```yaml
+runs:
+  - start: [degraded-field]
+    stop: [degraded-field]
+    cleanup: [degraded-field]
+```
 
 ## Metadata
 
@@ -95,14 +106,17 @@ To check a config before an experiment: `phenix-scorch-validate scenario.yaml`
 | `vms.N.rate: Value error, must be a number and kbit, mbit or gbit, like '500 kbit'` | Use one of those units (`kbps`, `Mb` and so on are not accepted). |
 | `vms.N.delay: String should match pattern ...` | Use a Go duration like `100ms` (a bare number means milliseconds), not `100x`. |
 | `loss of N for <vm> is not between 0.0 - 99.9 ...` | With `variable_loss`, the count got high enough to pass 99.9 %. Lower `variable_loss` or the number of iterations. |
+| `failed to clear the qos of interface N on node <vm>: ...` | minimega refused the command. The other interfaces are done. Run the `cleanup` stage again. |
 | `failed to find node "<vm>"` / `interface <name> does not exist on node <vm>` | Check the hostname and interface against the topology. |
 
 ## Limitations
 
 - `qos_values_applied.json` is keyed by hostname, so two interfaces of the same
   VM share one record (the last interface wins).
-- `stop` clears every QoS setting on each listed interface, including ones made
-  by something else.
+- minimega does not say who set a QoS, so `start` records what it sets and what
+  was there in `scorch-qos.json` in the experiment's folder. `stop` and `cleanup`
+  leave a setting that something else made or changed during the run. They
+  cannot tell it from their own when it has the same value.
 - Only traffic arriving at the VM is affected: QoS is applied on the host side
   of the VM's tap. To degrade both directions, apply it to the VMs at both ends.
 - A rate cannot be combined with loss or delay on the same interface (a limit of
