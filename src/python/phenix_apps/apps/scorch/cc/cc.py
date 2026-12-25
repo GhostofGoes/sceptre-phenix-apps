@@ -260,13 +260,15 @@ class CC(ComponentBase):
                         raise AssertionError(f"unhandled VM command {cmd!r}")
 
     def _stage_exec(self, cmd: StageExec) -> None:
-        if cmd.filter:
-            self.mm.cc_filter(cmd.filter)
+        run = self.mm.cc_exec_once if cmd.once else self.mm.cc_exec
 
-        if cmd.once:
-            self.mm.cc_exec_once(cmd.args)
+        # The filter aims only this command: left set, it would aim every later
+        # cc command in the namespace too.
+        if cmd.filter:
+            with utils.mm_cc_filter(self.mm, cmd.filter):
+                run(cmd.args)
         else:
-            self.mm.cc_exec(cmd.args)
+            run(cmd.args)
 
         logger.info(
             f"command '{_one_line(cmd.args)}' executed with filter '{cmd.filter}' using cc"
@@ -280,10 +282,13 @@ class CC(ComponentBase):
         if not cmd.wait:
             utils.mm_cc_filter_vm(self.mm, vm.hostname)
 
-            if cmd.once:
-                self.mm.cc_exec_once(script)
-            else:
-                self.mm.cc_exec(script)
+            try:
+                if cmd.once:
+                    self.mm.cc_exec_once(script)
+                else:
+                    self.mm.cc_exec(script)
+            finally:
+                self.mm.clear_cc_filter()
 
             logger.info(
                 f"command '{_one_line(cmd.args)}' executed in VM {vm.hostname} using cc"
@@ -353,12 +358,14 @@ class CC(ComponentBase):
 
         utils.mm_cc_filter_vm(self.mm, vm.hostname)
 
-        if cmd.once:
-            self.mm.cc_background_once(script)
-        else:
-            self.mm.cc_background(script)
+        try:
+            if cmd.once:
+                self.mm.cc_background_once(script)
+            else:
+                self.mm.cc_background(script)
+        finally:
+            self.mm.clear_cc_filter()
 
-        self.mm.clear_cc_filter()
         logger.info(f"command '{_one_line(cmd.args)}' backgrounded in VM {vm.hostname}")
 
     def _vm_send(self, vm: VM, cmd: VMSend) -> None:
