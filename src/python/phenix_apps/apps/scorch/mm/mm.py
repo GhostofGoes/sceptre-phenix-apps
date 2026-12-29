@@ -266,7 +266,7 @@ def _capture_file(
 # as its 1600-byte default. The filter cannot be "": phenix runs commands under
 # "namespace <ns>", which rebuilds the command text and drops the empty
 # argument, so the old filter would stick.
-MATCH_ALL_FILTER: Final[str] = "'len >= 0'"
+MATCH_ALL_FILTER: Final[str] = f"'{mmcapture.MATCH_ALL_FILTER}'"
 
 
 def _set_capture_options(mm, cap: StartBridgeCapture | StartVMCapture) -> None:

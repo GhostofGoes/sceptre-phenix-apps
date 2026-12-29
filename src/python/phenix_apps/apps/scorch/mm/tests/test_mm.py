@@ -522,7 +522,7 @@ def test_a_pcapng_file_name_picks_the_format(tmp_path, filename):
 
     (call,) = component.mm.calls
     assert Path(call[2]).name == filename
-    assert call[3] == {"option": "format=pcapng snaplen=1600"}
+    assert call[3] == {"option": "format=pcapng filter='len >= 0' snaplen=1600"}
 
 
 def test_vm_capture_with_minimega_3_4_passes_options_and_makes_no_folder(tmp_path):
@@ -540,7 +540,7 @@ def test_vm_capture_with_minimega_3_4_passes_options_and_makes_no_folder(tmp_pat
             "a",
             "1",
             str(tmp_path / "cmp" / "loop-1" / "d.pcapng"),
-            {"option": "format=pcapng snaplen=64"},
+            {"option": "format=pcapng filter='len >= 0' snaplen=64"},
         )
     ]
 
@@ -918,7 +918,7 @@ def test_namespace_capture_leaves_out_mgmt_and_takes_the_options(tmp_path):
         (
             "capture_pcap_namespace",
             "all.pcapng",
-            "format=pcapng vlans=EXP_1,EXP_2,300 vms=aa,bb snaplen=1600",
+            "format=pcapng vlans=EXP_1,EXP_2,300 vms=aa,bb filter='len >= 0' snaplen=1600",
         )
     ]
 

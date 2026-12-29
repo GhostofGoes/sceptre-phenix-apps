@@ -23,6 +23,8 @@ OVS_MIRROR_LIMIT: Final[int] = 32
 # minimega's name for every VM or bridge, in the commands that take one.
 WILDCARD: Final[str] = "all"
 
+MATCH_ALL_FILTER: Final[str] = "len >= 0"
+
 DEFAULT_SNAPLEN: Final[int] = 1600
 MIN_SNAPLEN: Final[int] = 14
 MAX_SNAPLEN: Final[int] = 262144
@@ -211,7 +213,8 @@ def capture_options(
     """The `[option]...` text of a minimega 3.4.0 capture command.
 
     Every value is checked here, so nothing unsafe reaches the command line. The
-    snaplen is always given, because minimega otherwise uses the namespace's.
+    filter and snaplen are always given, because minimega otherwise uses the
+    namespace's.
     """
 
     options: list[str] = []
@@ -224,8 +227,7 @@ def capture_options(
         options.append(f"bridges={_names('bridge', bridges)}")
     if vms:
         options.append(f"vms={_names('vm', vms)}")
-    if filter:
-        options.append(f"filter='{utils._validate_mm_filter(filter)}'")
+    options.append(f"filter='{utils._validate_mm_filter(filter or MATCH_ALL_FILTER)}'")
     options.append(f"snaplen={check_snaplen(snaplen, max_snaplen)}")
 
     return " ".join(options)
