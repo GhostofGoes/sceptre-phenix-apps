@@ -24,8 +24,6 @@ from phenix_apps.apps.scorch.app import (
 from phenix_apps.common import mmcapture, utils
 from phenix_apps.common.logger import logger
 
-MATCH_ALL_BPF = "len >= 0"  # for minimega before 3.4.0 only
-
 # TODO: bridge capture functionality from mm.py component
 # The issue with bridge captures in phenix is it will capture MGMT traffic,
 # which includes traffic from providers to simulators and bennu field devices.
@@ -310,7 +308,7 @@ class PCAP(ComponentBase):
         if bpf:
             logger.info(f"applying pcap BPF filter: '{bpf}'")
         self.mm.capture_pcap_filter(
-            f"'{utils._validate_mm_filter(bpf)}'" if bpf else f"'{MATCH_ALL_BPF}'"
+            f"'{utils._validate_mm_filter(bpf or mmcapture.MATCH_ALL_FILTER)}'"
         )
         # https://wiki.wireshark.org/SnapLen
         if snaplen:
@@ -667,7 +665,8 @@ def dos_targets_for_run(components: list, run_config: dict) -> list[str]:
     in_run = _stage_names(run_config)
     for comp in components:
         if (
-            comp.type == "disruption"
+            # phenix core defaults an omitted type to the name
+            (comp.get("type") or comp.name) == "disruption"
             and comp.name in in_run
             and comp.metadata.current_disruption in ["dos", "cyber_physical"]
         ):

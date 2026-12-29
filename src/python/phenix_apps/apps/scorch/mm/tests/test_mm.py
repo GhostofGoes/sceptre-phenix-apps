@@ -224,6 +224,37 @@ def test_old_minimega_start_sets_and_resets_the_options(
     ]
 
 
+def test_capture_without_options_resets_ones_left_in_the_namespace(tmp_path):
+    md = {
+        "vms": [
+            {
+                "hostname": "vm1",
+                "start": [
+                    {
+                        "type": "start_capture",
+                        "capture": {"interface": 0, "filename": "c"},
+                    }
+                ],
+            }
+        ]
+    }
+    mm = FakeMinimega()
+    component = MM.__new__(MM)
+    component.config = parse_metadata(MMMetadata, md, "m")
+    component.base_dir = tmp_path
+    component.mm = mm
+
+    component.start()
+
+    # set before the capture starts: an earlier capture's filter or snaplen
+    # would otherwise apply to this one
+    assert mm.calls[:2] == [
+        ("capture_pcap_filter", "'len >= 0'"),
+        ("capture_pcap_snaplen", 0),
+    ]
+    assert mm.calls[3] == ("capture_pcap_vm", "vm1", "0", str(tmp_path / "c.pcap"))
+
+
 def test_vm_start_capture_default_name_is_checked_up_front():
     cap = {"type": "start_capture", "capture": {"interface": 0}}
     md = {"vms": [{"hostname": "vm[1-3]", "start": [cap]}]}
@@ -491,7 +522,7 @@ def test_a_pcapng_file_name_picks_the_format(tmp_path, filename):
 
     (call,) = component.mm.calls
     assert Path(call[2]).name == filename
-    assert call[3] == {"option": "format=pcapng snaplen=1600"}
+    assert call[3] == {"option": "format=pcapng filter='len >= 0' snaplen=1600"}
 
 
 def test_vm_capture_with_minimega_3_4_passes_options_and_makes_no_folder(tmp_path):
@@ -509,7 +540,7 @@ def test_vm_capture_with_minimega_3_4_passes_options_and_makes_no_folder(tmp_pat
             "a",
             "1",
             str(tmp_path / "cmp" / "loop-1" / "d.pcapng"),
-            {"option": "format=pcapng snaplen=64"},
+            {"option": "format=pcapng filter='len >= 0' snaplen=64"},
         )
     ]
 
@@ -887,7 +918,7 @@ def test_namespace_capture_leaves_out_mgmt_and_takes_the_options(tmp_path):
         (
             "capture_pcap_namespace",
             "all.pcapng",
-            "format=pcapng vlans=EXP_1,EXP_2,300 vms=aa,bb snaplen=1600",
+            "format=pcapng vlans=EXP_1,EXP_2,300 vms=aa,bb filter='len >= 0' snaplen=1600",
         )
     ]
 

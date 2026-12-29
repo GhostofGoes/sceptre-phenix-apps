@@ -137,10 +137,11 @@ def test_capture_options_builds_one_string_in_a_fixed_order():
     )
 
 
-def test_capture_options_always_gives_the_snaplen():
-    # without it, minimega uses the snaplen of the namespace
-    assert mmcapture.capture_options() == "snaplen=1600"
-    assert mmcapture.capture_options(snaplen=0, filter="") == "snaplen=1600"
+def test_capture_options_always_gives_the_filter_and_snaplen():
+    # without them, minimega uses the filter and snaplen of the namespace
+    default = "filter='len >= 0' snaplen=1600"
+    assert mmcapture.capture_options() == default
+    assert mmcapture.capture_options(snaplen=0, filter="") == default
 
 
 @pytest.mark.parametrize("snaplen", [1, 13, 262145, -5])
@@ -151,7 +152,8 @@ def test_capture_options_refuses_a_snaplen_minimega_would_refuse(snaplen):
 
 @pytest.mark.parametrize("snaplen", [14, 1600, 262144])
 def test_capture_options_accepts_the_snaplen_range(snaplen):
-    assert mmcapture.capture_options(snaplen=snaplen) == f"snaplen={snaplen}"
+    options = mmcapture.capture_options(snaplen=snaplen)
+    assert options.endswith(f" snaplen={snaplen}")
 
 
 def test_a_namespace_capture_has_a_smaller_snaplen_limit():
@@ -195,7 +197,7 @@ def test_check_folder_takes_a_usual_component_name():
 def test_capture_options_takes_the_vlan_names_that_minimega_takes():
     options = mmcapture.capture_options(vlans=["corp/dmz", "a@b", "OT&IT"])
 
-    assert options == "vlans=corp/dmz,a@b,OT&IT snaplen=1600"
+    assert options == "vlans=corp/dmz,a@b,OT&IT filter='len >= 0' snaplen=1600"
 
 
 def test_capture_options_refuses_a_comma_inside_a_name():

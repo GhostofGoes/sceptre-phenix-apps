@@ -38,6 +38,13 @@ metadata:
 then waits `startupWait` seconds and fails if Snort is no longer running.
 Snort's startup output goes to `/var/log/snort/snort.err` on the VM.
 
+`stop` waits `waitDuration` seconds, stops Snort with SIGINT and
+waits up to 120 seconds for it to exit, then copies `alert`, every
+`snort.log.<time>` packet log and `snort.stats` from `/var/log/snort`, and
+writes `snort-stats.jsonl` from the statistics. The packet logs need
+`output log_tcpdump: snort.log` in `snort.conf`. `cleanup` deletes them from
+the VM.
+
 `interface` was once `sniffInterface`; the old name is still accepted as an
 alias.
 
@@ -94,3 +101,5 @@ components:
 | `scripts.configSnort.executor: ...` | the executor is missing or malformed |
 | `interface <iface> not found on <host>` | use the guest's interface name (`ip -br link` on the VM); Snort cannot sniff `any` |
 | `snort exited right after starting on <host>:` | Snort's own error follows: usually a bad config line, rule, or unsupported link type |
+| `no snort.log.<time> packet log in /var/log/snort on <host>` | add `output log_tcpdump: snort.log` to `snort.conf` |
+| warning `Snort is still running in <host> 120 seconds after SIGINT` | Snort took too long to write its final statistics; the copied logs may be incomplete |

@@ -123,10 +123,12 @@ class ERSPAN(ComponentBase):
             self.config.local_interface,
         )
 
-        cmd_out = self._run_mm(cmd_1)
+        # Without the port or the mirror nothing is mirrored, so either failing
+        # fails the stage.
+        cmd_out = self._run_mm(cmd_1, check=True)
         self._log("config_local", "Running Locally", **cmd_out)
 
-        cmd_out = self._run_mm(cmd_2)
+        cmd_out = self._run_mm(cmd_2, check=True)
         self._log("config_local", "Running Locally", **cmd_out)
 
         if self.config.remote_config:
@@ -217,9 +219,10 @@ class ERSPAN(ComponentBase):
 
         logger.info(f"Stopped user component: {self.name}")
 
-    def _run_mm(self, command):
+    def _run_mm(self, command, check: bool = False):
         """
-        Helper to run a command in the minimega container (like ovs commands for example)
+        Helper to run a command in the minimega container (like ovs commands for example).
+        With check, a command that fails raises instead of being only logged.
         """
         try:
             res = self.mm.shell(command)
@@ -230,6 +233,8 @@ class ERSPAN(ComponentBase):
                 "stderr": list(res[0].get("Error", "").splitlines()),
             }
         except Exception as e:
+            if check:
+                raise RuntimeError(f"local command '{command}' failed: {e}") from e
             logger.error(f"Failed to execute local command: {command}. Error: {e}")
             return {
                 "host": "local",
@@ -315,17 +320,19 @@ class ERSPAN(ComponentBase):
         """Names this component's mirror, so cleanup removes only that one."""
         return f"scorch-{self.config.local_interface}"
 
-    def _bridge_mirrors(self) -> str:
+    def _bridge_mirrors(self, check: bool = False) -> str:
         """The mirror rows of the bridge, as `ovs-vsctl` prints them."""
-        out = self._run_mm(f"ovs-vsctl get Bridge {self.config.local_bridge} mirrors")
+        out = self._run_mm(
+            f"ovs-vsctl get Bridge {self.config.local_bridge} mirrors", check=check
+        )
         return " ".join(out.get("stdout", [])).strip()
 
     def _check_mirror_budget(self) -> None:
         """Fail when the bridge has no mirror left: Open vSwitch ignores one
         more without an error, so no traffic would reach the receiver."""
         try:
-            existing = mmcapture.count_mirrors(self._bridge_mirrors())
-        except ValueError as ex:
+            existing = mmcapture.count_mirrors(self._bridge_mirrors(check=True))
+        except (RuntimeError, ValueError) as ex:
             raise RuntimeError(
                 f"bridge {self.config.local_bridge}: {ex}; check that the bridge exists"
             ) from ex

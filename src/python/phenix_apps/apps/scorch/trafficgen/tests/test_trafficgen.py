@@ -152,7 +152,8 @@ def run_stage(monkeypatch, stage, targets):
 
 
 def filters_and_cmds(calls):
-    return [c.args[0] for c in calls.mm.method_calls]
+    # clear_cc_filter takes no argument.
+    return [c.args[0] for c in calls.mm.method_calls if c.args]
 
 
 MALWARE_ONLY = [{"malwareClient": {"hostname": "mw1"}}]
@@ -211,3 +212,17 @@ def test_both_clients_get_their_own_commands(monkeypatch):
 def test_server_only_target_runs_just_the_server(monkeypatch):
     stop = run_stage(monkeypatch, "stop", [{}])
     assert filters_and_cmds(stop) == ["name=traffic-server", "pkill -f server.py"]
+
+
+@pytest.mark.parametrize(
+    ("stage", "command"),
+    [("start", "cc_background"), ("stop", "cc_exec"), ("cleanup", "cc_exec")],
+)
+def test_each_filter_is_cleared_once_its_command_is_queued(monkeypatch, stage, command):
+    calls = run_stage(monkeypatch, stage, MALWARE_ONLY)
+
+    assert [c[0] for c in calls.mm.method_calls] == [
+        "cc_filter",
+        command,
+        "clear_cc_filter",
+    ] * 2

@@ -223,11 +223,12 @@ To check a config before an experiment: `phenix-scorch-validate scenario.yaml`
 
 - With minimega 3.4.0 or later, each capture gets its own filter and snaplen, so
   other captures in the experiment are not affected. A capture without a
-  `filter` uses the one set for the namespace, if something else has set one.
-  Before 3.4.0, minimega only had one filter and snaplen for the whole
-  namespace, so with those versions `start` changes them for its own captures
-  and resets them once those are running (the filter to `len >= 0`, which
-  matches everything, because minimega drops an empty filter under a namespace).
+  `filter` records every packet, even if something else has set a filter for the
+  namespace. Before 3.4.0, minimega only had one filter and snaplen for the
+  whole namespace, so with those versions `start` changes them for its own
+  captures and resets them once those are running (the filter to `len >= 0`,
+  which matches everything, because minimega drops an empty filter under a
+  namespace).
 - Bridge captures are not supported here; the [`mm` component](../mm/README.md)
   has them.
 - `start` and `stop` end only the captures on the listed VM interfaces, never
