@@ -169,11 +169,11 @@ def test_other_mirrors_on_the_bridge_are_warned_about():
     warnings = []
     handler = logger.add(warnings.append, level="WARNING")
     try:
-        component._run_mm = lambda cmd: {"stdout": ["[]"]}
+        component._run_mm = lambda cmd, check: {"stdout": ["[]"]}
         component._warn_about_other_mirrors()
         assert not warnings
 
-        component._run_mm = lambda cmd: {"stdout": ["[1b2c, 3d4e]"]}
+        component._run_mm = lambda cmd, check: {"stdout": ["[1b2c, 3d4e]"]}
         component._warn_about_other_mirrors()
         assert "already has mirrors [1b2c, 3d4e]" in str(warnings[0])
     finally:
@@ -264,7 +264,7 @@ def test_experiment_name_is_checked_before_it_reaches_the_command():
 def test_configure_fails_clearly_when_the_bridge_has_32_mirrors(rows, left):
     component = erspan({}, [])
     listing = "[" + ", ".join(f"uuid-{i}" for i in range(rows)) + "]"
-    component._run_mm = lambda cmd: {"stdout": [listing]}
+    component._run_mm = lambda cmd, check: {"stdout": [listing]}
 
     if left:
         component._check_mirror_budget()
@@ -296,10 +296,28 @@ def test_configure_counts_the_mirrors_before_it_adds_one(tmp_path, rows, added):
 
 def test_unreadable_mirror_list_names_the_bridge():
     component = erspan({}, [])
-    component._run_mm = lambda cmd: {"stderr": "no bridge named phenix"}
+    component._run_mm = lambda cmd, check: {"stdout": ["not a list"]}
 
     with pytest.raises(RuntimeError, match="bridge phenix: cannot read"):
         component._check_mirror_budget()
+
+
+def test_a_missing_bridge_fails_configure_and_names_the_command(tmp_path):
+    component = erspan({"LAN": 100}, [])
+    component.name, component.base_dir = "e", tmp_path
+    component.erspan_metadata = []
+    component.mm = Mock()
+    # minimega returns the exit status of a failed command, not its stderr
+    component.mm.shell.side_effect = RuntimeError("exit status 1")
+
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            r"^bridge phenix: local command 'ovs-vsctl get Bridge phenix mirrors' "
+            r"failed: exit status 1; check that the bridge exists$"
+        ),
+    ):
+        component.configure()
 
 
 class FailingShell:
@@ -314,7 +332,7 @@ class FailingShell:
         if "get Bridge" in command:
             return [{"Host": "head", "Response": "[]", "Error": ""}]
         if "br-port" in command:
-            raise RuntimeError("ovs-vsctl: a port named erspan1 already exists")
+            raise RuntimeError("exit status 1")
         return [{"Host": "head", "Response": "", "Error": ""}]
 
 

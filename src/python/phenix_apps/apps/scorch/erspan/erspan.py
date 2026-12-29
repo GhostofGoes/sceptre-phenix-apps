@@ -320,17 +320,19 @@ class ERSPAN(ComponentBase):
         """Names this component's mirror, so cleanup removes only that one."""
         return f"scorch-{self.config.local_interface}"
 
-    def _bridge_mirrors(self) -> str:
+    def _bridge_mirrors(self, check: bool = False) -> str:
         """The mirror rows of the bridge, as `ovs-vsctl` prints them."""
-        out = self._run_mm(f"ovs-vsctl get Bridge {self.config.local_bridge} mirrors")
+        out = self._run_mm(
+            f"ovs-vsctl get Bridge {self.config.local_bridge} mirrors", check=check
+        )
         return " ".join(out.get("stdout", [])).strip()
 
     def _check_mirror_budget(self) -> None:
         """Fail when the bridge has no mirror left: Open vSwitch ignores one
         more without an error, so no traffic would reach the receiver."""
         try:
-            existing = mmcapture.count_mirrors(self._bridge_mirrors())
-        except ValueError as ex:
+            existing = mmcapture.count_mirrors(self._bridge_mirrors(check=True))
+        except (RuntimeError, ValueError) as ex:
             raise RuntimeError(
                 f"bridge {self.config.local_bridge}: {ex}; check that the bridge exists"
             ) from ex

@@ -147,8 +147,8 @@ To check a config before an experiment: `phenix-scorch-validate scenario.yaml`
 | Error | Cause and fix |
 |---|---|
 | `no VLANs left to mirror: the experiment has no VLANs, or excluded_vlans names all of them` | Nothing would be mirrored (an empty selection would make OVS mirror everything). Exclude fewer VLANs. |
-| `bridge <name>: cannot read the Open vSwitch mirror list ''; check that the bridge exists` | `local_bridge` is not the experiment's bridge. Check the bridge name (`ovs-vsctl list-br` on the phenix host). |
-| `local command 'ovs-vsctl add-port ...' failed: ... because a port named erspan1 already exists ...` | A previous run's `cleanup` did not run. Run it, or `ovs-vsctl del-port <bridge> erspan1` on the phenix host. |
+| `bridge <name>: local command 'ovs-vsctl get Bridge <name> mirrors' failed: exit status 1; check that the bridge exists` | `local_bridge` is not the experiment's bridge. Check the bridge name (`ovs-vsctl list-br` on the phenix host). |
+| `local command 'ovs-vsctl add-port ...' failed: exit status 1` | Usually, a port named `erspan1` already exists because a previous run's `cleanup` did not run. Run it, or `ovs-vsctl del-port <bridge> erspan1` on the phenix host. |
 | `Remote command failed (exit code 1): sudo: a terminal is required to read the password ...` | `user` needs passwordless `sudo` on the receiver for `ip`, `ovs-vsctl` and `ovs-ofctl`. |
 | `Remote command failed (exit code 2): RTNETLINK answers: File exists` | In `configure`: `remote_interface` already exists on the receiver, from a run without `cleanup` or a `configure` that failed halfway. Run `cleanup`, or `sudo ip link del erspan1` there. |
 | `Remote command failed ...` from `ovs-vsctl` or `ovs-ofctl` (in `configure`) | `remote_bridge` does not exist on the receiver, or OVS is not running there. The interface was already created; run `cleanup` before retrying. |
